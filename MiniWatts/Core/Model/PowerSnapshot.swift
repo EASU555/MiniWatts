@@ -134,9 +134,11 @@ nonisolated struct PowerSnapshot {
         batteryRailCurrent = cellCurrent
 
         if let voltage = usbVoltage, let current = usbCurrent, voltage > 0.5 {
-            inputWatts = voltage * current
+            // PMU revisions disagree about the sign of input current. This rail is
+            // a magnitude, so polarity must not turn valid charging power negative.
+            inputWatts = voltage * abs(current)
         } else if let voltage = coilVoltage, let current = coilCurrent, voltage > 0.5 {
-            inputWatts = voltage * current
+            inputWatts = voltage * abs(current)
         } else {
             inputWatts = nil
         }
@@ -294,6 +296,22 @@ nonisolated struct PowerSnapshot {
 
     var batteryVoltage: Double? { registryVoltage ?? batteryRailVoltage }
     var batteryCurrent: Double? { registryCurrent ?? batteryRailCurrent }
+
+    /// Prefer charger-side power, but treat a near-zero input sample during active
+    /// charging as a dropped HID event when the battery rail still reports flow.
+    /// Genuine hold/full states continue to report zero.
+    var chargingPower: (watts: Double?, isBatterySide: Bool) {
+        let batterySide = batteryWatts.map { max($0, 0) }
+        if isCharging,
+           let inputWatts,
+           inputWatts < 0.05,
+           let batterySide,
+           batterySide > inputWatts {
+            return (batterySide, true)
+        }
+        if let inputWatts { return (max(inputWatts, 0), false) }
+        return (batterySide, true)
+    }
 
     /// Share of the adapter's power that actually reaches the cell. The remainder
     /// leaves as heat in the cable, the charge IC and the coil.

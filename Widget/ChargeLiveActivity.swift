@@ -5,141 +5,268 @@ import WidgetKit
 struct ChargeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ChargeActivityAttributes.self) { context in
-            ChargeActivityLockScreenView(context: context)
+            ChargeLockScreenView(context: context)
+                .activityBackgroundTint(Color.black.opacity(0.92))
+                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            // The Dynamic Island is always dark.
-            let palette = WidgetPalette(.dark)
-            let state = context.state
-            let tint = palette.tint(for: state)
-            return DynamicIsland {
+            DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label {
-                        Text(verbatim: state.percentText)
-                            .monospacedDigit()
-                    } icon: {
-                        Image(systemName: state.symbolName)
-                            .foregroundStyle(tint)
+                    HStack(spacing: 8) {
+                        Image(systemName: context.state.isWireless
+                              ? "bolt.horizontal.circle.fill" : "bolt.circle.fill")
+                            .foregroundStyle(.yellow)
+                        if context.state.externalConnected {
+                            Text("Charging")
+                                .font(.caption.weight(.semibold))
+                        } else {
+                            Text("On battery")
+                                .font(.caption.weight(.semibold))
+                        }
                     }
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if let temperature = state.batteryTemperature {
-                        Text(verbatim: Formatting.temperature(temperature))
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.muted)
+                    if let percent = context.state.batteryPercent {
+                        Label {
+                            Text(verbatim: "\(percent)%")
+                        } icon: {
+                            Image(systemName: "battery.75percent")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.green)
                     }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    if let watts = state.watts {
-                        WattsReadout(watts: watts, tint: tint, palette: palette, size: 28)
-                            .opacity(context.isStale ? 0.5 : 1)
-                    } else {
-                        Text(state.statusTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                    }
+                    PrimaryMetricView(state: context.state, isStale: context.isStale)
+                        .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 6) {
-                        LevelBar(percent: state.percent, tint: tint, track: palette.track, height: 5)
-                        ActivityFootnote(context: context, palette: palette)
-                    }
+                    ExpandedMetricStrip(state: context.state)
+                        .padding(.top, 4)
                 }
             } compactLeading: {
-                Image(systemName: state.symbolName)
-                    .foregroundStyle(tint)
+                Image(systemName: context.isStale
+                      ? "pause.fill" : symbol(for: context.state.selectedMetric))
+                    .foregroundStyle(context.isStale
+                                     ? Color.secondary : color(for: context.state.selectedMetric))
+                    .accessibilityHidden(true)
             } compactTrailing: {
-                Text(verbatim: Self.compactValue(state))
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(context.isStale ? palette.muted : tint)
+                Text(verbatim: shortValue(for: context.state.selectedMetric,
+                                          state: context.state))
+                    .font(.caption.monospacedDigit().weight(.bold))
+                    .foregroundStyle(context.isStale
+                                     ? Color.secondary : color(for: context.state.selectedMetric))
+                    .accessibilityLabel(label(for: context.state.selectedMetric))
+                    .accessibilityValue(Text(verbatim: formattedValue(
+                        for: context.state.selectedMetric, state: context.state)))
             } minimal: {
-                Image(systemName: state.symbolName)
-                    .foregroundStyle(tint)
+                Image(systemName: context.isStale
+                      ? "pause.fill" : symbol(for: context.state.selectedMetric))
+                    .foregroundStyle(context.isStale
+                                     ? Color.secondary : color(for: context.state.selectedMetric))
+                    .accessibilityLabel(minimalAccessibilityLabel(isStale: context.isStale))
             }
-            .keylineTint(tint)
+            .keylineTint(color(for: context.state.selectedMetric))
         }
-    }
-
-    /// Power while it is flowing, level otherwise.
-    static func compactValue(_ state: ChargeReading) -> String {
-        if state.externalConnected, let watts = state.watts {
-            return "\(Int(watts.rounded()))W"
-        }
-        return state.percentText
     }
 }
 
-struct ChargeActivityLockScreenView: View {
-    @Environment(\.colorScheme) private var scheme
+private struct ChargeLockScreenView: View {
     let context: ActivityViewContext<ChargeActivityAttributes>
 
     var body: some View {
-        let palette = WidgetPalette(scheme)
-        let state = context.state
-        let tint = palette.tint(for: state)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: state.symbolName)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(tint)
-                if state.externalConnected, let watts = state.watts {
-                    WattsReadout(watts: watts, tint: tint, palette: palette, size: 34)
-                    if let source = state.source {
-                        Text(source.caption)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(palette.muted)
-                            .lineLimit(1)
+        VStack(spacing: 16) {
+            HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: context.state.isWireless
+                          ? "bolt.horizontal.circle.fill" : "bolt.circle.fill")
+                        .foregroundStyle(.yellow)
+                    Text(verbatim: "MiniWatts")
+                        .font(.headline)
+                }
+                Spacer()
+                if context.isStale {
+                    Label("Reading paused", systemImage: "pause.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let percent = context.state.batteryPercent {
+                    Label {
+                        Text(verbatim: "\(percent)%")
+                    } icon: {
+                        Image(systemName: "battery.75percent")
                     }
-                } else {
-                    Text(state.statusTitle)
-                        .font(.system(size: 20, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.green)
                 }
-                Spacer(minLength: 8)
-                Text(verbatim: state.percentText)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
             }
-            .opacity(context.isStale ? 0.55 : 1)
-            LevelBar(percent: state.percent, tint: tint, track: palette.track, height: 6)
-            ActivityFootnote(context: context, palette: palette)
+
+            HStack(alignment: .center, spacing: 16) {
+                PrimaryMetricView(state: context.state, isStale: context.isStale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ExpandedMetricStrip(state: context.state)
+                    .frame(maxWidth: .infinity)
+            }
         }
-        .padding(16)
-        .activitySystemActionForegroundColor(tint)
+        .padding()
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// Status, battery temperature, and when the charge began — or, once the app has
-/// stopped updating, a plain statement that the numbers above are paused.
-struct ActivityFootnote: View {
-    let context: ActivityViewContext<ChargeActivityAttributes>
-    let palette: WidgetPalette
+private struct PrimaryMetricView: View {
+    let state: ChargeActivityAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
-            if context.isStale {
-                Label("Paused — open MiniWatts to resume", systemImage: "pause.circle")
-                    .foregroundStyle(palette.loss)
-            } else {
-                Text(context.state.statusTitle)
-                if let temperature = context.state.batteryTemperature {
-                    Text(verbatim: Formatting.temperature(temperature))
-                        .monospacedDigit()
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label(for: state.selectedMetric))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(verbatim: numericValue(for: state.selectedMetric, state: state)
+                    .map(oneDecimal) ?? "—")
+                    .font(.title2.monospacedDigit().weight(.bold))
+                Text(verbatim: unit(for: state.selectedMetric))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 6)
-            Text("Since \(Text(context.attributes.startedAt, style: .time))")
+            .foregroundStyle(isStale ? Color.secondary : color(for: state.selectedMetric))
+
+            if state.selectedMetric == .chargingPower {
+                Group {
+                    if !state.externalConnected {
+                        Text("Battery draw")
+                    } else if state.powerIsBatterySide {
+                        Text("Into battery")
+                    } else {
+                        Text("From charger")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            } else if state.selectedMetric == .hottestTemperature,
+                      let name = state.hottestSensorName {
+                Text(verbatim: name)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(palette.muted)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label(for: state.selectedMetric))
+        .accessibilityValue(Text(verbatim: formattedValue(for: state.selectedMetric,
+                                                          state: state)))
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
-#Preview("Lock Screen", as: .content, using: ChargeActivityAttributes(startedAt: .now.addingTimeInterval(-1_800), startPercent: 41)) {
-    ChargeLiveActivity()
-} contentStates: {
-    ChargeReading(date: .now, percent: 72, externalConnected: true, isCharging: true,
-                  watts: 18.4, source: .charger, batteryTemperature: 33.6)
+private struct ExpandedMetricStrip: View {
+    let state: ChargeActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SmallMetric(metric: .chargingPower, state: state)
+            SmallMetric(metric: .socTemperature, state: state)
+            SmallMetric(metric: .batteryTemperature, state: state)
+            SmallMetric(metric: .hottestTemperature, state: state)
+        }
+    }
+}
+
+private struct SmallMetric: View {
+    let metric: LiveActivityMetric
+    let state: ChargeActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol(for: metric))
+                .font(.caption2)
+                .foregroundStyle(color(for: metric))
+            Text(shortLabel(for: metric))
+                .font(.system(.caption2, design: .rounded, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(verbatim: shortValue(for: metric, state: state))
+                .font(.system(.caption, design: .rounded, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label(for: metric))
+        .accessibilityValue(Text(verbatim: formattedValue(for: metric, state: state)))
+    }
+}
+
+private func numericValue(for metric: LiveActivityMetric,
+                          state: ChargeActivityAttributes.ContentState) -> Double? {
+    switch metric {
+    case .chargingPower: state.watts
+    case .socTemperature: state.socTemperature
+    case .batteryTemperature: state.batteryTemperature
+    case .hottestTemperature: state.hottestTemperature
+    }
+}
+
+private func label(for metric: LiveActivityMetric) -> LocalizedStringKey {
+    switch metric {
+    case .chargingPower: "Charging power"
+    case .socTemperature: "SoC temperature"
+    case .batteryTemperature: "Battery temperature"
+    case .hottestTemperature: "Hottest component"
+    }
+}
+
+private func shortLabel(for metric: LiveActivityMetric) -> LocalizedStringKey {
+    switch metric {
+    case .chargingPower: "Power"
+    case .socTemperature: "SoC"
+    case .batteryTemperature: "Battery"
+    case .hottestTemperature: "Hottest"
+    }
+}
+
+private func minimalAccessibilityLabel(isStale: Bool) -> LocalizedStringKey {
+    isStale ? "Reading paused" : "MiniWatts"
+}
+
+private func symbol(for metric: LiveActivityMetric) -> String {
+    switch metric {
+    case .chargingPower: "bolt.fill"
+    case .socTemperature: "cpu"
+    case .batteryTemperature: "battery.75percent"
+    case .hottestTemperature: "thermometer.high"
+    }
+}
+
+private func color(for metric: LiveActivityMetric) -> Color {
+    switch metric {
+    case .chargingPower: .yellow
+    case .socTemperature: .orange
+    case .batteryTemperature: .green
+    case .hottestTemperature: .red
+    }
+}
+
+private func unit(for metric: LiveActivityMetric) -> String {
+    metric == .chargingPower ? "W" : "°"
+}
+
+private func oneDecimal(_ value: Double) -> String {
+    value.formatted(.number.precision(.fractionLength(1)))
+}
+
+private func shortValue(for metric: LiveActivityMetric,
+                        state: ChargeActivityAttributes.ContentState) -> String {
+    guard let value = numericValue(for: metric, state: state) else { return "—" }
+    return oneDecimal(value) + unit(for: metric)
+}
+
+private func formattedValue(for metric: LiveActivityMetric,
+                            state: ChargeActivityAttributes.ContentState) -> String {
+    guard numericValue(for: metric, state: state) != nil else {
+        return String(localized: "No reading")
+    }
+    return shortValue(for: metric, state: state)
 }

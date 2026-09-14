@@ -2174,6 +2174,69 @@
           }
         }
       }
+    },
+    "All components" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全部部件" } } }
+    },
+    "Battery temperature" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "电池温度" } } }
+    },
+    "Charger" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "充电器" } } }
+    },
+    "Charger temperature" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "充电器温度" } } }
+    },
+    "Charging power" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "充电功率" } } }
+    },
+    "Component temperatures" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "部件温度" } } }
+    },
+    "From wireless charger" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "来自无线充电器" } } }
+    },
+    "Hottest component" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "最高部件温度" } } }
+    },
+    "Layout" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "布局" } } }
+    },
+    "Not charging" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "未在充电" } } }
+    },
+    "Primary readout" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "主要读数" } } }
+    },
+    "Select at least one item to display." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "至少选择一项显示内容。" } } }
+    },
+    "Select content in Settings" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请在设置中选择显示内容" } } }
+    },
+    "Separate pages" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "分页轮播" } } }
+    },
+    "Show charging data on the Lock Screen and Dynamic Island" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在锁定屏幕和灵动岛显示充电数据" } } }
+    },
+    "SoC temperature" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "SoC 温度" } } }
+    },
+    "Temperature display" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "温度显示" } } }
+    },
+    "The compact Dynamic Island shows this reading. Press and hold it to see power, SoC, battery and hottest-component temperatures together." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "灵动岛紧凑状态显示此项读数。长按展开后可同时查看功率、SoC、电池和最高部件温度。" } } }
+    },
+    "The floating monitor redraws once per second. Choose all temperatures or one component; the iOS system thermal state is always shown. Together shows power and temperatures at the same time; Separate pages alternates between them every four seconds." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "悬浮监视器每秒刷新一次。温度可选择全部部件或单独一个部件，且始终显示 iOS 系统发热状态。同屏模式同时显示功率和温度；分页轮播模式每四秒切换一次。" } } }
+    },
+    "Together" : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "同屏" } } }
+    },
+    "Turning this on starts the Live Activity immediately. It stays visible across charger changes and keeps refreshing once per second in the background until you turn it off." : {
+      "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打开后会立即启动实时活动。无论是否连接充电器，它都会持续显示并在后台每秒刷新，直到你手动关闭。" } } }
     }
   },
   "version" : "1.0"

@@ -46,10 +46,17 @@ final class PowerMonitor {
         didSet { UserDefaults.standard.set(keepScreenAwakeWhileCharging, forKey: Self.keepAwakeKey) }
     }
 
-    /// Whether to show the charging live activity on the Lock Screen, in the Dynamic
-    /// Island and in StandBy. Applied by `RootView`, like the setting above.
+    /// Manually controls the Live Activity. It stays visible across charger changes
+    /// until the user turns it off; `RootView` applies the setting.
     var showsLiveActivityWhileCharging: Bool {
         didSet { UserDefaults.standard.set(showsLiveActivityWhileCharging, forKey: Self.liveActivityKey) }
+    }
+
+    var liveActivityMetric: LiveActivityMetric {
+        didSet {
+            UserDefaults.standard.set(liveActivityMetric.rawValue,
+                                      forKey: Self.liveActivityMetricKey)
+        }
     }
 
     let thermal = ThermalMonitor()
@@ -86,6 +93,7 @@ final class PowerMonitor {
     private static let wattHoursKey = "batteryWattHours"
     private static let keepAwakeKey = "keepScreenAwakeWhileCharging"
     private static let liveActivityKey = "showsLiveActivityWhileCharging"
+    private static let liveActivityMetricKey = "liveActivityMetric"
     private static let liveWindow = 180
 
     private let battery = IOKitBattery()
@@ -117,7 +125,9 @@ final class PowerMonitor {
         // Defaults to on: recording a whole charge is the point of the History tab,
         // and it cannot happen if the screen locks after thirty seconds.
         keepScreenAwakeWhileCharging = defaults.object(forKey: Self.keepAwakeKey) as? Bool ?? true
-        showsLiveActivityWhileCharging = defaults.object(forKey: Self.liveActivityKey) as? Bool ?? true
+        showsLiveActivityWhileCharging = defaults.object(forKey: Self.liveActivityKey) as? Bool ?? false
+        liveActivityMetric = defaults.string(forKey: Self.liveActivityMetricKey)
+            .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
         collectDiagnostics()
         Task { await loadStoredSessions() }
     }

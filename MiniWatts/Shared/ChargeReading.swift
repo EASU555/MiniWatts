@@ -68,15 +68,14 @@ nonisolated struct ChargeReading: Codable, Hashable {
         batteryTemperature = snapshot.batteryTemperature
 
         if snapshot.externalConnected {
-            if let input = snapshot.inputWatts {
-                watts = input
-                source = snapshot.isWirelessInput ? .magSafe : .charger
-            } else if let battery = snapshot.batteryWatts {
-                watts = max(battery, 0)
+            let power = snapshot.chargingPower
+            watts = power.watts
+            if power.watts == nil {
+                source = nil
+            } else if power.isBatterySide {
                 source = .intoBattery
             } else {
-                watts = nil
-                source = nil
+                source = snapshot.isWirelessInput ? .magSafe : .charger
             }
         } else if let battery = snapshot.batteryWatts, battery != 0 {
             watts = abs(battery)

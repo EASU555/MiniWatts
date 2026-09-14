@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(FloatingMeterController.self) private var floatingMeter
     @Environment(\.scenePhase) private var scenePhase
     @State private var liveActivity = ChargeActivityController()
+    @State private var liveActivityBackground = LiveActivityBackgroundRefreshKeeper()
     @State private var widgets = WidgetPublisher()
 
     var body: some View {
@@ -36,12 +37,18 @@ struct RootView: View {
             // stops updating views once the app is off screen, and off screen is
             // exactly where the floating meter earns its keep. Each consumer
             // throttles itself; this only hands over the reading.
-            monitor.onTick = { [liveActivity, widgets, floatingMeter] snapshot in
+            monitor.onTick = { [weak monitor, liveActivity, liveActivityBackground, widgets, floatingMeter] snapshot in
+                guard let monitor else { return }
                 let reading = ChargeReading(snapshot)
-                floatingMeter.render(reading)
-                liveActivity.sync(reading,
+                floatingMeter.render(snapshot: snapshot,
+                                     thermalState: monitor.thermal.state)
+                liveActivity.sync(snapshot,
+                                  selectedMetric: monitor.liveActivityMetric,
                                   enabled: monitor.showsLiveActivityWhileCharging,
                                   isForeground: UIApplication.shared.applicationState == .active)
+                liveActivityBackground.setActive(
+                    monitor.showsLiveActivityWhileCharging && liveActivity.isRunning
+                )
                 widgets.publish(reading, lastSession: monitor.sessions.first)
             }
         }
@@ -54,10 +61,9 @@ struct RootView: View {
                 // but an open charge session stays open. It ends when the charger
                 // comes out, not when the app goes off screen.
                 //
-                // Unless the floating meter is up: PiP keeps the process running, so
-                // the sensors can still be read, the window keeps a live number on
-                // screen and the charge is recorded through a locked screen.
-                if !floatingMeter.isRunning {
+                // PiP or the explicitly enabled Live Activity owns a background
+                // media session, so either can keep local sensor sampling active.
+                if !keepsBackgroundSamplingActive {
                     monitor.pause()
                 }
                 // Last chance to leave the widget something fresh to fall back on.
@@ -67,6 +73,14 @@ struct RootView: View {
                 // of it: a pulled-down Control Center, the app switcher, an
                 // incoming call. Nothing to do.
                 break
+            }
+        }
+        .onChange(of: keepsBackgroundSamplingActive) { _, keepSampling in
+            guard scenePhase == .background else { return }
+            if keepSampling {
+                monitor.start()
+            } else {
+                monitor.pause()
             }
         }
         .onChange(of: shouldStayAwake, initial: true) { _, awake in
@@ -81,6 +95,10 @@ struct RootView: View {
         monitor.keepScreenAwakeWhileCharging
             && monitor.snapshot.externalConnected
             && scenePhase == .active
+    }
+
+    private var keepsBackgroundSamplingActive: Bool {
+        floatingMeter.isRunning || liveActivityBackground.isRunning
     }
 }
 

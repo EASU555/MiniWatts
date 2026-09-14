@@ -1,55 +1,46 @@
 import ActivityKit
 import Foundation
 
-/// Starts, feeds and ends the charging live activity.
-///
-/// Driven only by the app's own tick, so it only moves while the app runs. ActivityKit
-/// will not start an activity from the background and there is no push channel (see
-/// `ChargeActivityAttributes`). That shapes everything here:
-/// - an activity is only ever started while the app is in front
-/// - every update carries a stale date a little past the next expected update, so once
-///   the app is suspended the Lock Screen marks the reading paused instead of passing
-///   off an old number as live
-/// - it ends when the charger comes out — which, if that happens while the app is
-///   suspended, the app only learns on its next tick. The stale date covers the gap.
+/// Starts, updates and ends the user-controlled Live Activity. Charger state does
+/// not own its lifetime: unplugging changes the displayed reading, while the user's
+/// switch is the only thing that dismisses it.
 final class ChargeActivityController {
     private var activity: Activity<ChargeActivityAttributes>?
     private var adopted = false
-    private var lastSent: ChargeReading?
+    private var lastSent: ChargeActivityAttributes.ContentState?
     private var lastSentAt: Date = .distantPast
     private var lastStartAttempt: Date = .distantPast
 
-    /// How long past an update its reading still counts as current. Updates go out
-    /// every few seconds; this tolerates a couple of missed ones and no more.
-    private static let staleAfter: TimeInterval = 45
-    /// Minimum spacing between updates.
-    private static let minimumInterval: TimeInterval = 5
-    /// An update goes out at least this often, if only to push the stale date forward.
-    private static let maximumInterval: TimeInterval = 20
-    /// After a refused start — too many activities, the user switched them off —
-    /// wait this long before trying again rather than asking every second.
+    private static let staleAfter: TimeInterval = 4
+    private static let minimumInterval: TimeInterval = 1
     private static let retryInterval: TimeInterval = 30
 
-    func sync(_ reading: ChargeReading, enabled: Bool, isForeground: Bool) {
+    var isRunning: Bool {
         adoptExistingActivities()
+        return activity != nil
+    }
+
+    func sync(_ snapshot: PowerSnapshot,
+              selectedMetric: LiveActivityMetric,
+              enabled: Bool,
+              isForeground: Bool) {
+        adoptExistingActivities()
+        let state = Self.contentState(from: snapshot, selectedMetric: selectedMetric)
+
         guard enabled else {
-            end(with: reading, dismissal: .immediate)
+            end(with: state, dismissal: .immediate)
             return
         }
-        guard reading.externalConnected else {
-            // Leave the final state up briefly: "unplugged at 86 %" is worth a glance.
-            end(with: reading, dismissal: .after(reading.date.addingTimeInterval(120)))
-            return
-        }
+
         if let activity, activity.activityState == .active || activity.activityState == .stale {
-            update(activity, with: reading)
+            update(activity, with: state)
         } else if isForeground {
-            start(with: reading)
+            start(with: state)
         }
     }
 
-    /// An activity outlives the app being killed. The first sync after launch picks up
-    /// one left behind and ends any others, rather than starting a duplicate.
+    /// A Live Activity may survive process termination. Adopt one existing instance
+    /// and close duplicates before deciding whether a new request is necessary.
     private func adoptExistingActivities() {
         guard !adopted else { return }
         adopted = true
@@ -60,79 +51,93 @@ final class ChargeActivityController {
         }
     }
 
-    private func start(with reading: ChargeReading) {
-        guard reading.date.timeIntervalSince(lastStartAttempt) >= Self.retryInterval,
+    private func start(with state: ChargeActivityAttributes.ContentState) {
+        guard state.date.timeIntervalSince(lastStartAttempt) >= Self.retryInterval,
               ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        lastStartAttempt = reading.date
+        lastStartAttempt = state.date
         do {
             activity = try Activity.request(
-                attributes: ChargeActivityAttributes(startedAt: reading.date, startPercent: reading.percent),
-                content: content(for: reading),
+                attributes: ChargeActivityAttributes(startedAt: state.date,
+                                                     startPercent: state.batteryPercent),
+                content: content(for: state),
                 pushType: nil)
-            lastSent = reading
-            lastSentAt = reading.date
+            lastSent = state
+            lastSentAt = state.date
         } catch {
-            // Refused: not frontmost after all, activities disabled, or the system
-            // limit reached. Tried again after `retryInterval`.
+            // ActivityKit may refuse because activities are disabled, the app is no
+            // longer frontmost, or the system activity limit has been reached.
         }
     }
 
-    private func update(_ activity: Activity<ChargeActivityAttributes>, with reading: ChargeReading) {
-        let elapsed = reading.date.timeIntervalSince(lastSentAt)
-        guard elapsed >= Self.minimumInterval else { return }
-        if elapsed < Self.maximumInterval, let lastSent, !Self.differs(lastSent, reading) { return }
-        lastSent = reading
-        lastSentAt = reading.date
-        let content = content(for: reading)
+    private func update(_ activity: Activity<ChargeActivityAttributes>,
+                        with state: ChargeActivityAttributes.ContentState) {
+        guard state.date.timeIntervalSince(lastSentAt) >= Self.minimumInterval else { return }
+        lastSent = state
+        lastSentAt = state.date
         let id = activity.id
+        let content = content(for: state)
         Task { await Self.update(id, content) }
     }
 
-    private func end(with reading: ChargeReading, dismissal: ActivityUIDismissalPolicy) {
+    private func end(with state: ChargeActivityAttributes.ContentState,
+                     dismissal: ActivityUIDismissalPolicy) {
         guard let activity else { return }
         self.activity = nil
         lastSent = nil
         lastSentAt = .distantPast
-        let final = ActivityContent(state: reading, staleDate: nil)
         let id = activity.id
+        let final = ActivityContent(state: state, staleDate: nil)
         Task { await Self.end(id, final, dismissal: dismissal) }
     }
 
-    // `Activity` is not `Sendable`, and its `update` and `end` are nonisolated async.
-    // Calling them on an instance that lives on the main actor — held in a property, or
-    // just looked up from main-actor code — sends it off the actor, and Swift 6 refuses
-    // to compile that. So the lookup and the call happen together off the actor: only an
-    // id and the content, which are both `Sendable`, cross over.
-
     @concurrent
-    nonisolated private static func update(_ id: String,
-                                           _ content: ActivityContent<ChargeReading>) async {
+    nonisolated private static func update(
+        _ id: String,
+        _ content: ActivityContent<ChargeActivityAttributes.ContentState>
+    ) async {
         await activity(id)?.update(content)
     }
 
     @concurrent
-    nonisolated private static func end(_ id: String,
-                                        _ content: ActivityContent<ChargeReading>?,
-                                        dismissal: ActivityUIDismissalPolicy) async {
+    nonisolated private static func end(
+        _ id: String,
+        _ content: ActivityContent<ChargeActivityAttributes.ContentState>?,
+        dismissal: ActivityUIDismissalPolicy
+    ) async {
         await activity(id)?.end(content, dismissalPolicy: dismissal)
     }
 
-    nonisolated private static func activity(_ id: String) -> Activity<ChargeActivityAttributes>? {
+    nonisolated private static func activity(
+        _ id: String
+    ) -> Activity<ChargeActivityAttributes>? {
         Activity<ChargeActivityAttributes>.activities.first { $0.id == id }
     }
 
-    private func content(for reading: ChargeReading) -> ActivityContent<ChargeReading> {
-        ActivityContent(state: reading, staleDate: reading.date.addingTimeInterval(Self.staleAfter))
+    private func content(
+        for state: ChargeActivityAttributes.ContentState
+    ) -> ActivityContent<ChargeActivityAttributes.ContentState> {
+        ActivityContent(state: state,
+                        staleDate: state.date.addingTimeInterval(Self.staleAfter),
+                        relevanceScore: 1)
     }
 
-    /// Whether a reading has moved enough to be worth an update on its own.
-    private static func differs(_ old: ChargeReading, _ new: ChargeReading) -> Bool {
-        old.percent != new.percent
-            || old.source != new.source
-            || old.isCharging != new.isCharging
-            || old.isOnHold != new.isOnHold
-            || old.isFull != new.isFull
-            || abs((old.watts ?? -1) - (new.watts ?? -1)) >= 0.2
-            || abs((old.batteryTemperature ?? 0) - (new.batteryTemperature ?? 0)) >= 0.5
+    private static func contentState(
+        from snapshot: PowerSnapshot,
+        selectedMetric: LiveActivityMetric
+    ) -> ChargeActivityAttributes.ContentState {
+        let reading = ChargeReading(snapshot)
+        return ChargeActivityAttributes.ContentState(
+            date: snapshot.date,
+            watts: reading.watts,
+            powerIsBatterySide: reading.source == .intoBattery || reading.source == .fromBattery,
+            externalConnected: snapshot.externalConnected,
+            batteryPercent: snapshot.percent,
+            socTemperature: snapshot.socTemperature,
+            batteryTemperature: snapshot.batteryTemperature,
+            hottestTemperature: snapshot.hottestSensor?.value,
+            hottestSensorName: snapshot.hottestSensor?.name,
+            selectedMetric: selectedMetric,
+            isWireless: reading.isWireless
+        )
     }
 }
