@@ -10,8 +10,16 @@ final class ChargeActivityController {
     private var lastSent: ChargeActivityAttributes.ContentState?
     private var lastSentAt: Date = .distantPast
     private var lastStartAttempt: Date = .distantPast
+    private var pendingUpdate: (
+        id: String,
+        content: ActivityContent<ChargeActivityAttributes.ContentState>
+    )?
+    private var updateTask: Task<Void, Never>?
 
-    private static let staleAfter: TimeInterval = 4
+    // This is a presentation deadline, not the sampling interval. Updates still
+    // arrive every second; thirty seconds avoids a false paused state whenever
+    // ActivityKit briefly delays accepting one of them.
+    private static let staleAfter: TimeInterval = 30
     private static let minimumInterval: TimeInterval = 1
     private static let retryInterval: TimeInterval = 30
 
@@ -76,7 +84,8 @@ final class ChargeActivityController {
         lastSentAt = state.date
         let id = activity.id
         let content = content(for: state)
-        Task { await Self.update(id, content) }
+        pendingUpdate = (id, content)
+        beginUpdatingIfNeeded()
     }
 
     private func end(with state: ChargeActivityAttributes.ContentState,
@@ -85,17 +94,47 @@ final class ChargeActivityController {
         self.activity = nil
         lastSent = nil
         lastSentAt = .distantPast
+        pendingUpdate = nil
+        updateTask?.cancel()
+        updateTask = nil
         let id = activity.id
         let final = ActivityContent(state: state, staleDate: nil)
         Task { await Self.end(id, final, dismissal: dismissal) }
+    }
+
+    private func beginUpdatingIfNeeded() {
+        guard updateTask == nil else { return }
+        updateTask = Task { [weak self] in
+            await self?.drainPendingUpdates()
+        }
+    }
+
+    /// ActivityKit may need longer than one sensor tick to accept an update. Keep
+    /// just the newest pending value instead of accumulating detached tasks.
+    private func drainPendingUpdates() async {
+        while !Task.isCancelled, let pendingUpdate {
+            self.pendingUpdate = nil
+            let didUpdate = await Self.update(pendingUpdate.id, pendingUpdate.content)
+            if !didUpdate, activity?.id == pendingUpdate.id {
+                activity = nil
+                lastSent = nil
+                lastSentAt = .distantPast
+            }
+        }
+        updateTask = nil
+        if pendingUpdate != nil {
+            beginUpdatingIfNeeded()
+        }
     }
 
     @concurrent
     nonisolated private static func update(
         _ id: String,
         _ content: ActivityContent<ChargeActivityAttributes.ContentState>
-    ) async {
-        await activity(id)?.update(content)
+    ) async -> Bool {
+        guard let activity = activity(id) else { return false }
+        await activity.update(content)
+        return true
     }
 
     @concurrent
