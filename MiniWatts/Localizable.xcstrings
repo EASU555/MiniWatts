@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Restore Dynamic Island": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "恢复灵动岛" } }
+      }
+    },
+    "Request a new Live Activity when its Dynamic Island display is missing.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "灵动岛显示消失时，向 iOS 请求新的实时活动。" } }
+      }
+    },
+    "Restart Live Activity and floating monitor": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "同时重启实时活动和悬浮监视器" } }
+      }
+    },
+    "Keep MiniWatts open while iOS starts the replacement.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请保持 MiniWatts 打开，等待 iOS 启动新的实时活动。" } }
+      }
+    },
     "Sensor read delayed": {
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "传感器读取延迟" } }

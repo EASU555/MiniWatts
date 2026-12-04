@@ -291,6 +291,69 @@ struct PowerSnapshot {
         try? await Task.sleep(for: .milliseconds(300))
         print("PASS: release deadline blocks replacement and subsequent ticks until cleanup succeeds")
 
+        // The island can be missing while ActivityKit still accepts updates.
+        // A user report must force replacement even when that activity is active.
+        TestSystem.reset()
+        let missingIsland = ChargingLiveActivityController()
+        tick(missingIsland)
+        let hiddenID = Activity<MiniWattsActivityAttributes>.activities.first!.id
+        missingIsland.preparePresentationForRestart = {
+            fatalError("Restoring the island interrupted the floating monitor")
+        }
+        missingIsland.finishPresentationRestart = {
+            fatalError("Restoring the island attempted to resume an untouched monitor")
+        }
+        var missingEvidence = ""
+        missingIsland.onDiagnostic = { message in
+            if message.contains("User reported missing Dynamic Island") { missingEvidence = message }
+        }
+        missingIsland.restoreDynamicIsland(snapshot: PowerSnapshot(),
+                                           leadingItem: .statusIcon,
+                                           selectedMetric: .batteryTemperature,
+                                           minimalMetric: .batteryTemperature)
+        for _ in 0..<30 {
+            if TestSystem.requests == 2 { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let replacement = Activity<MiniWattsActivityAttributes>.activities.first
+        check(replacement?.id != hiddenID && replacement?.content.state.selectedMetric == .batteryTemperature
+              && TestSystem.endings == [hiddenID], "The missing island did not receive a fresh activity")
+        check(missingEvidence.contains(hiddenID) && missingEvidence.contains("state=active"),
+              "The report lost the activity state from before recovery")
+        missingIsland.finishPresentationRestart = nil
+        missingIsland.endIfNeeded()
+        try? await Task.sleep(for: .milliseconds(300))
+        print("PASS: a missing island can replace an active activity without interrupting PiP")
+
+        TestSystem.reset()
+        let wentToBackground = ChargingLiveActivityController()
+        tick(wentToBackground)
+        var finishedPreparation = false
+        wentToBackground.preparePresentationForRestart = {
+            UIApplication.shared.applicationState = .background
+            return true
+        }
+        wentToBackground.finishPresentationRestart = { finishedPreparation = true }
+        restart(wentToBackground)
+        for _ in 0..<30 {
+            if finishedPreparation { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        check(finishedPreparation && wentToBackground.isRunning && TestSystem.endings.isEmpty,
+              "Leaving the foreground during PiP preparation destroyed the existing activity")
+        UIApplication.shared.applicationState = .active
+        wentToBackground.preparePresentationForRestart = { true }
+        wentToBackground.recoverAfterEnteringForeground(snapshot: PowerSnapshot(), leadingItem: .statusIcon,
+                                                        selectedMetric: .chargingPower, minimalMetric: .chargingPower)
+        for _ in 0..<30 {
+            if TestSystem.requests == 2 { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        check(TestSystem.requests == 2, "Deferred restart did not continue in the foreground")
+        wentToBackground.endIfNeeded()
+        try? await Task.sleep(for: .milliseconds(300))
+        print("PASS: leaving during PiP preparation preserves the old activity until foreground return")
+
         // PiP preparation happens before old activities are ended, and only the
         // latest restart may resume the user's window after replacement succeeds.
         TestSystem.reset()

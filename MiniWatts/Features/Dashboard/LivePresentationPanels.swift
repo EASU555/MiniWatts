@@ -24,13 +24,13 @@ struct LiveActivityControlPanel: View {
                     }
                     .buttonStyle(.bordered)
                 } else if monitor.liveActivityEnabled {
-                    Button { monitor.restartLiveActivity() } label: {
+                    Button { monitor.restoreDynamicIsland() } label: {
                         Label(recoveryActionTitle, systemImage: "arrow.clockwise")
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .buttonStyle(.bordered)
                     .tint(.mwAccent)
-                    .accessibilityHint("If the Dynamic Island is missing, request a new activity. An active floating monitor will briefly stop and then resume.")
+                    .accessibilityHint("Request a new Live Activity when its Dynamic Island display is missing.")
                 }
 
                 DisclosureGroup("Display options", isExpanded: $showingOptions) {
@@ -53,6 +53,12 @@ struct LiveActivityControlPanel: View {
                         Text(verbatim: monitor.liveActivityRecoveryDetail)
                             .font(.caption.monospaced())
                             .textSelection(.enabled)
+                        if monitor.liveActivityEnabled && monitor.liveActivitiesAvailable {
+                            Button("Restart Live Activity and floating monitor") {
+                                monitor.restartLiveActivityWithPictureInPicture()
+                            }
+                            .disabled(monitor.liveActivityRecoveryStatus == .restarting)
+                        }
                         reportButton
                     }
                     .font(.caption)
@@ -68,7 +74,7 @@ struct LiveActivityControlPanel: View {
     }
 
     private var recoveryActionTitle: LocalizedStringKey {
-        monitor.liveActivityRecoveryStatus == .restarting ? "Retry recovery" : "Restart Live Activity"
+        monitor.liveActivityRecoveryStatus == .restarting ? "Retry recovery" : "Restore Dynamic Island"
     }
 
     @ViewBuilder private var status: some View {
@@ -83,7 +89,7 @@ struct LiveActivityControlPanel: View {
                 PresentationStatusRow(title: "Waiting for iOS", symbol: "clock", tint: .mwLoss)
             case .restarting:
                 PresentationStatusRow(title: "Recovering Live Activity", symbol: "arrow.clockwise", tint: .mwAccent,
-                                      detail: "Keep MiniWatts open. An active floating monitor will be restored automatically after recovery.")
+                                      detail: "Keep MiniWatts open while iOS starts the replacement.")
             case .running:
                 PresentationStatusRow(title: "Live Activity is active", symbol: "checkmark.circle", tint: .mwBattery,
                                       detail: "iOS controls island visibility. If it is missing, restart here even if the Lock Screen card is still visible.")

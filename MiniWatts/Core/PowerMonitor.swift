@@ -180,12 +180,21 @@ final class PowerMonitor {
 
     /// Explicit recovery path for an ActivityKit presentation that disappeared
     /// while its retained Activity object still claims to be active.
-    func restartLiveActivity() {
-        appendDiagnosticEvent("action: restart Live Activity tapped")
-        guard liveActivityEnabled else {
-            liveActivityEnabled = true
-            return
+    func restoreDynamicIsland() {
+        guard liveActivityEnabled else { return }
+        if let context = samplingGapContext?() {
+            ProblemReportRecorder.shared.record("coexistence", "user reported missing Dynamic Island; \(context)")
         }
+        liveActivityController.restoreDynamicIsland(
+            snapshot: snapshot, leadingItem: liveActivityLeadingItem,
+            selectedMetric: liveActivityMetric,
+            minimalMetric: liveActivityMinimalSelection.resolvedMetric(primary: liveActivityMetric)
+        )
+    }
+
+    func restartLiveActivityWithPictureInPicture() {
+        guard liveActivityEnabled else { return }
+        appendDiagnosticEvent("action: coordinated Live Activity and PiP restart tapped")
         liveActivityController.restart(snapshot: snapshot,
                                        leadingItem: liveActivityLeadingItem,
                                        selectedMetric: liveActivityMetric,
@@ -1040,6 +1049,7 @@ final class PowerMonitor {
             "Live Activity: \(liveActivityRecoveryStatus)",
             "Live Activity detail: \(liveActivityRecoveryDetail)",
             "Live Activity system state: \(liveActivityController.diagnosticSummary)",
+            "Live Activity content: \(liveActivityController.contentDiagnosticSummary)",
             "Island telemetry: \(liveActivityController.telemetry.map { String(describing: $0) } ?? "—")",
             "Island temperature trends enabled: \(liveActivityShowsTemperatureTrend)",
             "Temperature history: \(temperatureHistory.records.count) frames, \(temperatureHistory.storageState), \(temperatureHistory.storageDetail)",

@@ -135,6 +135,17 @@ final class ChargingLiveActivityController {
             + "appState=\(UIApplication.shared.applicationState)"
     }
 
+    var contentDiagnosticSummary: String {
+        guard let activity else { return "No current ActivityKit content" }
+        let content = activity.content
+        let state = content.state
+        let age = state.sampledAt.map { String(format: "%.2fs", Date.now.timeIntervalSince($0)) } ?? "unknown"
+        let staleIn = content.staleDate.map { String(format: "%.2fs", $0.timeIntervalSinceNow) } ?? "none"
+        return "id=\(activity.id) state=\(activity.activityState) contentAge=\(age) staleIn=\(staleIn) "
+            + "left=\(state.leadingItem?.rawValue ?? "default") right=\(state.selectedMetric.rawValue) "
+            + "multiple=\(state.minimalMetric?.rawValue ?? "default") updateInFlight=\(updateInFlight)"
+    }
+
     func setRelevanceScore(_ score: Int) {
         relevanceScore = score == 0 ? 0 : 1
     }
@@ -238,6 +249,18 @@ final class ChargingLiveActivityController {
         restart(using: state, repairsPresentation: repairsPresentation)
     }
 
+    /// The user can see that the island disappeared even when ActivityKit
+    /// still lists the activity as active. Replace that activity while leaving
+    /// AVKit running so background sensor sampling can continue.
+    func restoreDynamicIsland(snapshot: PowerSnapshot,
+                              leadingItem: LiveActivityLeadingItem,
+                              selectedMetric: LiveActivityMetric,
+                              minimalMetric: LiveActivityMetric) {
+        record("User reported missing Dynamic Island; \(contentDiagnosticSummary)")
+        restart(snapshot: snapshot, leadingItem: leadingItem, selectedMetric: selectedMetric,
+                minimalMetric: minimalMetric, repairsPresentation: false)
+    }
+
     /// Coalesce rapid picker changes into one presentation restart. Keep the
     /// latest state, rather than the snapshot from the first selection. The user
     /// explicitly wants changes to take effect without a separate restart tap.
@@ -284,6 +307,10 @@ final class ChargingLiveActivityController {
         repairsPresentation: Bool = false
     ) {
         guard enabled else { return }
+        guard Self.areActivitiesEnabled else {
+            recoveryStatus = .failed("Live Activities are disabled by the system.")
+            return
+        }
         guard UIApplication.shared.applicationState == .active else {
             // An update timeout is not permission to destroy the current activity
             // off-screen: Activity.request cannot replace it there.
@@ -321,6 +348,16 @@ final class ChargingLiveActivityController {
                     self.record("PiP release failed; existing activity retained")
                     return
                 }
+            }
+
+            // PiP preparation can suspend this task while the user locks the
+            // phone or leaves the app. Keep the old activity if its replacement
+            // cannot currently be requested.
+            guard UIApplication.shared.applicationState == .active else {
+                self.needsForegroundRecovery = true
+                self.recoveryStatus = self.activity == nil ? .idle : .running
+                self.record("Recovery deferred until foreground after PiP preparation; current activity retained")
+                return
             }
 
             // Only IDs cross into ActivityKit's concurrent end operation. The
