@@ -28,6 +28,10 @@ v1.7.0, commit 0b519fda61dfd7b766d4be05fdaa2114f295d5e4, Copyright 2026
 ZhaoHe Studio, Apache License 2.0. Continuity handling and the wide-screen
 layout are adapted to this fork; see docs/upstream-v1.7-adaptation.md.
 
+The editable battery-energy setting adapts upstream MiniWatts v1.7.1,
+commit f39623f3bc4c7dc6ea436c2392499ee51a4d657e, Copyright 2026 ZhaoHe Studio,
+Apache License 2.0. Input validation and the save flow are adapted to this fork.
+
 
 ================================================================================
 ios-charging-monitor (ChargeSpeed) — MIT License

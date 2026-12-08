@@ -3,7 +3,11 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(PowerMonitor.self) private var monitor
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingProblemReport = false
+    @State private var batteryEnergyDraft: String?
+    @FocusState private var editingBatteryEnergy: Bool
 
     var body: some View {
         @Bindable var monitor = monitor
@@ -14,7 +18,7 @@ struct SettingsView: View {
                     LazyVStack(spacing: 14) {
                         diagnosticsPanel
                         recordingPanel(keepAwake: $monitor.keepScreenAwakeWhileCharging)
-                        capacityPanel(capacity: $monitor.configuredBatteryWattHours)
+                        capacityPanel
                         devicePanel
                         aboutPanel
                         #if DEBUG
@@ -41,9 +45,23 @@ struct SettingsView: View {
                     AppVersionBadge()
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.tint(.mwAccent)
+                    Button("Done") {
+                        commitBatteryEnergy()
+                        dismiss()
+                    }
+                    .tint(.mwAccent)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    if editingBatteryEnergy {
+                        Spacer()
+                        Button("Done") { commitBatteryEnergy() }.tint(.mwAccent)
+                    }
                 }
             }
+            .onChange(of: editingBatteryEnergy) { _, editing in
+                if !editing { commitBatteryEnergy() }
+            }
+            .onDisappear { commitBatteryEnergy() }
         }
     }
 
@@ -70,24 +88,19 @@ struct SettingsView: View {
         }
     }
 
-    private func capacityPanel(capacity: Binding<Double>) -> some View {
+    private var capacityPanel: some View {
         Panel("Battery energy", systemImage: "battery.100.bolt") {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(String(format: "%.2f Wh", capacity.wrappedValue))
-                        .mwReadout(size: 26)
-                        .foregroundStyle(Color.mwAccent)
-                    Spacer()
-                    Stepper("Battery energy", value: capacity, in: 5...40, step: 0.1)
-                        .labelsHidden()
-                        .accessibilityValue(Text("\(capacity.wrappedValue.formatted(.number.precision(.fractionLength(2)))) Wh"))
-                }
+                batteryEnergyField
+                Text("Enter 1–100 Wh, then tap Done to save.")
+                    .font(.caption)
+                    .foregroundStyle(Color.mwMuted)
                 if let rating = monitor.modelBatteryRating {
                     HStack {
                         Text("Model reference battery energy")
                         Spacer()
                         Text(verbatim: String(format: "%.2f Wh", rating)).monospacedDigit()
-                        Button("Use") { capacity.wrappedValue = rating }
+                        Button("Use") { saveBatteryEnergy(rating) }
                     }
                     .font(.caption)
                 }
@@ -107,6 +120,65 @@ struct SettingsView: View {
                               systemImage: "checkmark.circle")
                 }
             }
+        }
+    }
+
+    private var batteryEnergyField: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        let field = Binding(
+            get: { batteryEnergyDraft ?? formattedEnergy(monitor.configuredBatteryWattHours) },
+            set: { batteryEnergyDraft = $0 }
+        )
+        let stepper = Binding(
+            get: {
+                batteryEnergyDraft.flatMap { BatteryEnergyInput.parse($0, locale: locale) }
+                    ?? monitor.configuredBatteryWattHours
+            },
+            set: { saveBatteryEnergy($0) }
+        )
+
+        return layout {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField("Battery energy", text: field, prompt: Text(verbatim: "0.00"))
+                    .keyboardType(.decimalPad)
+                    .focused($editingBatteryEnergy)
+                    .onSubmit { commitBatteryEnergy() }
+                    .mwReadout(size: 26)
+                    .foregroundStyle(Color.mwAccent)
+                    .frame(minWidth: 88, maxWidth: 148, minHeight: 44)
+                    .padding(.horizontal, 8)
+                    .background(Color.mwAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                Text(verbatim: "Wh")
+                    .foregroundStyle(Color.mwMuted)
+            }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Stepper("Battery energy", value: stepper, in: BatteryEnergyInput.range, step: 0.1)
+                .labelsHidden()
+                .accessibilityValue(Text("\(formattedEnergy(stepper.wrappedValue)) Wh"))
+        }
+    }
+
+    private func formattedEnergy(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(locale))
+    }
+
+    private func commitBatteryEnergy() {
+        if let draft = batteryEnergyDraft, let value = BatteryEnergyInput.parse(draft, locale: locale) {
+            saveBatteryEnergy(value)
+        } else {
+            batteryEnergyDraft = nil
+            editingBatteryEnergy = false
+        }
+    }
+
+    private func saveBatteryEnergy(_ value: Double) {
+        batteryEnergyDraft = nil
+        editingBatteryEnergy = false
+        let normalized = BatteryEnergyInput.normalized(value)
+        if normalized != monitor.configuredBatteryWattHours {
+            monitor.configuredBatteryWattHours = normalized
         }
     }
 

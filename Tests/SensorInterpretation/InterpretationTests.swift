@@ -31,6 +31,20 @@ import Foundation
     }
 
     static func main() throws {
+        let us = Locale(identifier: "en_US")
+        let de = Locale(identifier: "de_DE")
+        near(BatteryEnergyInput.parse("36.59", locale: us), 36.59, "iPad energy lost precision")
+        near(BatteryEnergyInput.parse("36.59", locale: de), 36.59, "Pasted decimal was read as grouping")
+        near(BatteryEnergyInput.parse(" 36,596 ", locale: de), 36.60, "Localized decimal did not round")
+        near(BatteryEnergyInput.parse("40.88", locale: us), 40.88, "The old 40 Wh cap still applied")
+        near(BatteryEnergyInput.parse("0.5", locale: us), 1, "The lower energy limit was not applied")
+        near(BatteryEnergyInput.parse("120", locale: us), 100, "The upper energy limit was not applied")
+        for invalid in ["", ".", "0", "-2", "36.5,9", "1e2", "36.59 Wh"] {
+            check(BatteryEnergyInput.parse(invalid, locale: de) == nil,
+                  "Invalid battery energy was saved: \(invalid)")
+        }
+        print("PASS: battery energy handles typed and pasted decimals without grouping ambiguity")
+
         for name in ["pACC MTR Temp Sensor2", "eACC MTR Temp Sensor9",
                      "ISP MTR Temp Sensor5", "PMGR die", "AMC ODTS"] {
             check(SensorCatalog.zone(for: name) == .soc, "\(name) should be classified as SoC")
