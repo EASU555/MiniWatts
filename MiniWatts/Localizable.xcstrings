@@ -86,9 +86,9 @@
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "已请求隐藏，悬浮监视器运行中" } }
       }
     },
-    "Changing these options automatically restarts the Live Activity. An active floating monitor briefly stops and then attempts to resume. Keep MiniWatts open until recovery finishes.": {
+    "Changing these options restarts the Live Activity automatically while the floating monitor keeps running. If you leave first, the restart waits until you return.": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "修改这些选项后会自动重新启动实时活动。运行中的悬浮监视器会短暂停止，然后尝试恢复。请保持 MiniWatts 打开，直到恢复完成。" } }
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "修改选项后，实时活动会自动重启，悬浮监视器可继续运行。如果提前切到后台，实时活动会在你返回时重启。" } }
       }
     },
     "The Live Activity restarts to apply the change. iOS decides the final position.": {

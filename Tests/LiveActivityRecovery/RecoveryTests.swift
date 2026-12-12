@@ -130,7 +130,7 @@ struct PowerSnapshot {
         try? await Task.sleep(for: .milliseconds(100))
         print("PASS: new telemetry, immediate options, unchanged lifecycle and sample-identity guard")
 
-        // Rapid display choices coalesce into one coordinated presentation
+        // Rapid display choices coalesce into one ActivityKit-only
         // restart, and the replacement must carry the last selected values.
         TestSystem.reset()
         let preferences = ChargingLiveActivityController()
@@ -149,11 +149,11 @@ struct PowerSnapshot {
                               selectedMetric: .batteryTemperatureRate, minimalMetric: .sampleAge,
                               enabled: true, forceUpdate: true)
         preferences.restartAfterDisplayPreferenceChange()
-        // ActivityKit hand-off and PiP restoration are asynchronous. Wait for
+        // The ActivityKit hand-off is asynchronous. Wait for
         // the observed end state instead of assuming a loaded CI runner will
         // finish both in a fixed two-second wall-clock interval.
         for _ in 0..<80 {
-            if TestSystem.requests >= 2 && restorations >= 1 { break }
+            if TestSystem.requests >= 2 { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
         let selected = Activity<MiniWattsActivityAttributes>.activities.first?.content.state
@@ -162,8 +162,8 @@ struct PowerSnapshot {
         check(selected?.leadingItem == .cpuUsage && selected?.selectedMetric == .batteryTemperatureRate
               && selected?.minimalMetric == .sampleAge,
               "Preference restart used an outdated display selection")
-        check(preparations == 1 && restorations == 1,
-              "Preference restart did not coordinate the floating monitor")
+        check(preparations == 0 && restorations == 0,
+              "Preference restart interrupted the floating monitor")
         preferences.endIfNeeded()
         try? await Task.sleep(for: .milliseconds(300))
 
@@ -194,6 +194,14 @@ struct PowerSnapshot {
         check(recordedDeferredRecovery, "Background preference change did not record deferred recovery")
         check(TestSystem.requests == 1 && TestSystem.endings.isEmpty,
               "A background preference restart destroyed the visible activity")
+        let updatesBefore = TestSystem.updates.count
+        tick(deferredPreference)
+        for _ in 0..<20 {
+            if TestSystem.updates.count > updatesBefore { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        check(TestSystem.updates.count > updatesBefore,
+              "A deferred preference restart froze background updates")
         UIApplication.shared.applicationState = .active
         deferredPreference.recoverAfterEnteringForeground(snapshot: PowerSnapshot(), leadingItem: .statusIcon,
                                                           selectedMetric: .chargingPower, minimalMetric: .chargingPower)
@@ -205,6 +213,28 @@ struct PowerSnapshot {
         deferredPreference.endIfNeeded()
         try? await Task.sleep(for: .milliseconds(300))
         print("PASS: display preference restart waits for foreground")
+
+        // Early arrivals must be delivered without waiting for a third tick.
+        TestSystem.reset()
+        let cadence = ChargingLiveActivityController()
+        tick(cadence)
+        var frame = PowerSnapshot()
+        for temperature in [30.1, 30.2, 30.3] {
+            frame.batteryTemperature = temperature
+            cadence.reconcile(snapshot: frame, leadingItem: .statusIcon, selectedMetric: .chargingPower,
+                              minimalMetric: .chargingPower, enabled: true)
+        }
+        check(TestSystem.updates.isEmpty, "Early samples bypassed the one-second cadence")
+        let initial = Activity<MiniWattsActivityAttributes>.activities.first!
+        for _ in 0..<40 {
+            if initial.content.state.batteryTemperature == 30.3 { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        check(TestSystem.updates == [initial.id] && initial.content.state.batteryTemperature == 30.3,
+              "The scheduled update dropped or replayed an intermediate reading")
+        cadence.endIfNeeded()
+        try? await Task.sleep(for: .milliseconds(150))
+        print("PASS: subsecond samples coalesce into one latest reading at the deadline")
 
         // A failed connection observation must not turn a positive charging
         // battery rail into an apparent discharge-power readout on the island.
@@ -474,7 +504,17 @@ struct PowerSnapshot {
         UIApplication.shared.applicationState = .background
         await sample(delayed, seconds: 9)
         TestSystem.configure()
-        await sample(delayed, seconds: 2)
+        var latest = PowerSnapshot()
+        latest.batteryTemperature = 37.8
+        delayed.reconcile(snapshot: latest, leadingItem: .statusIcon, selectedMetric: .chargingPower,
+                          minimalMetric: .chargingPower, enabled: true)
+        let resumed = Activity<MiniWattsActivityAttributes>.activities.first!
+        for _ in 0..<40 {
+            if resumed.content.state.sampledAt == latest.date { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        check(resumed.content.state.batteryTemperature == 37.8 && resumed.content.state.sampledAt == latest.date,
+              "Late completion replayed the sample queued before timeout instead of the newest one")
         check(TestSystem.requests == 1 && TestSystem.endings.isEmpty,
               "A slow background update unnecessarily replaced the activity")
         check(TestSystem.updates.count > 1, "Late successful update did not resume sampling")

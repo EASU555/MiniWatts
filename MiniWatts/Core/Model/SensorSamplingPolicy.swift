@@ -44,6 +44,7 @@ nonisolated struct SensorSamplingCoordinator {
     private var primary = SensorSamplingGate()
     private var fallback = SensorSamplingGate()
     private var primaryStartedAt: TimeInterval?
+    private var lastReadStartedAt: TimeInterval?
     private(set) var isDegraded = false
 
     var isSampling: Bool { primary.isSampling }
@@ -61,10 +62,14 @@ nonisolated struct SensorSamplingCoordinator {
         primary.pause()
         fallback.pause()
         isDegraded = false
+        lastReadStartedAt = nil
     }
 
-    mutating func poll(at now: TimeInterval) -> [Ticket] {
+    mutating func poll(at now: TimeInterval, minimumInterval: TimeInterval = 0.8) -> [Ticket] {
         guard isSampling else { return [] }
+        // The one-second timer and PiP pulse can fire a few milliseconds apart.
+        // Apply the same monotonic deadline whichever driver happened to win.
+        if let lastReadStartedAt, now - lastReadStartedAt < minimumInterval { return [] }
         if primary.readInFlight, let started = primaryStartedAt,
            now - started >= Self.stallInterval {
             isDegraded = true
@@ -77,6 +82,7 @@ nonisolated struct SensorSamplingCoordinator {
         if isDegraded, let generation = fallback.beginRead() {
             requests.append(Ticket(source: .fallback, generation: generation, startedAt: now))
         }
+        if !requests.isEmpty { lastReadStartedAt = now }
         return requests
     }
 
@@ -101,7 +107,8 @@ nonisolated struct SensorSamplingCoordinator {
             return .recovered
         case .fallback:
             let accepted = fallback.finishRead(generation: ticket.generation)
-            return accepted && isDegraded ? .publish : .discard
+            guard accepted, isDegraded, now - ticket.startedAt < Self.stallInterval else { return .discard }
+            return .publish
         }
     }
 }

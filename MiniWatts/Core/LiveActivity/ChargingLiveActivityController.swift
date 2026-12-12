@@ -27,7 +27,7 @@ nonisolated struct LiveActivityUpdateTrace: Sendable {
 /// second eventually leaves a queue of old values competing with the newest one.
 @MainActor
 final class ChargingLiveActivityController {
-    private static let updateInterval: TimeInterval = 1
+    private static let updateInterval: Duration = .seconds(1)
     /// `staleDate` is a presentation deadline, not an update timer. Four seconds was
     /// too close to the one-second sampling cadence and turned ordinary ActivityKit
     /// scheduling jitter into a false "paused" state. Updates remain once per second;
@@ -51,11 +51,8 @@ final class ChargingLiveActivityController {
 
     private var activity: Activity<MiniWattsActivityAttributes>?
     private var lastRequestAt = Date.distantPast
-    /// These are deliberately separate. Enqueue time is only for throttling; only
-    /// the completion of ActivityKit's async update proves that the pipeline is
-    /// still moving and may be used by foreground recovery.
-    private var lastUpdateEnqueuedAt = Date.distantPast
-    private var lastSuccessfulUpdateAt = Date.distantPast
+    private var nextUpdateAt = ContinuousClock.now
+    private var scheduledUpdate: Task<Void, Never>?
     private var lastLeadingItem: LiveActivityLeadingItem?
     private var lastMetric: LiveActivityMetric?
     private var latestState: MiniWattsActivityAttributes.ContentState?
@@ -73,6 +70,8 @@ final class ChargingLiveActivityController {
     var telemetry: LiveActivityTelemetry?
     var showsTemperatureTrend = true
     private var needsForegroundRecovery = false
+    /// A deferred preference change can keep feeding the existing healthy activity.
+    private var restartOnForeground = false
     private var automaticRecoveryCount = 0
     private var retiredActivityIDs: Set<String> = []
     private var blockedActivityIDs: Set<String> = []
@@ -131,6 +130,7 @@ final class ChargingLiveActivityController {
             + "blocked=\(ongoingActivityIDs(in: blockedActivityIDs).count) "
             + "pipReleaseFailed=\(presentationRepairFailed) "
             + "automaticRetries=\(automaticRecoveryCount) "
+            + "restartOnForeground=\(restartOnForeground) stalledUpdate=\(needsForegroundRecovery) "
             + "restarting=\(lifecycleTask != nil) relevance=\(relevanceScore) "
             + "appState=\(UIApplication.shared.applicationState)"
     }
@@ -170,7 +170,7 @@ final class ChargingLiveActivityController {
         // Sampling continues during recovery, but must not re-adopt or update the
         // activity being ended. Keep only the newest reading for the replacement.
         guard lifecycleTask == nil else { return }
-        if needsForegroundRecovery {
+        if needsForegroundRecovery || (restartOnForeground && UIApplication.shared.applicationState == .active) {
             guard UIApplication.shared.applicationState == .active else { return }
             recoverAfterEnteringForeground(snapshot: snapshot,
                                            leadingItem: leadingItem,
@@ -216,17 +216,26 @@ final class ChargingLiveActivityController {
             return
         }
 
-        guard forceUpdate
-                || leadingItem != lastLeadingItem
-                || selectedMetric != lastMetric
-                || now.timeIntervalSince(lastUpdateEnqueuedAt) >= Self.updateInterval else { return }
-
-        lastUpdateEnqueuedAt = now
+        let immediate = forceUpdate || leadingItem != lastLeadingItem || selectedMetric != lastMetric
         lastLeadingItem = leadingItem
         lastMetric = selectedMetric
         pendingUpdate = content(for: state, at: now)
         pendingUpdateEnqueuedAt = now
-        beginUpdatingIfNeeded()
+        // A 0.99 s sample used to miss the one-second gate and disappear.
+        // Keep one newest reading and deliver it at the existing deadline.
+        if immediate || ContinuousClock.now >= nextUpdateAt {
+            scheduledUpdate?.cancel()
+            scheduledUpdate = nil
+            beginUpdatingIfNeeded()
+        } else if scheduledUpdate == nil {
+            let deadline = nextUpdateAt
+            scheduledUpdate = Task { @MainActor [weak self] in
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                self.scheduledUpdate = nil
+                self.beginUpdatingIfNeeded()
+            }
+        }
     }
 
     /// Ends every activity from this app, waits for ActivityKit to release the
@@ -272,8 +281,13 @@ final class ChargingLiveActivityController {
             guard !Task.isCancelled, let self, self.enabled,
                   let state = self.latestState else { return }
             self.preferenceRestartTask = nil
-            self.record("Display preferences changed; restarting presentation")
-            self.restart(using: state, repairsPresentation: true)
+            guard UIApplication.shared.applicationState == .active else {
+                self.restartOnForeground = true
+                self.record("Recovery deferred until foreground; keeping current activity updates enabled")
+                return
+            }
+            self.record("Display preferences changed; restarting Live Activity only")
+            self.restart(using: state, repairsPresentation: false)
         }
     }
 
@@ -321,6 +335,7 @@ final class ChargingLiveActivityController {
         guard lifecycleTask == nil else { return }
         let repairsPresentation = repairsPresentation || pendingPresentationRepair
         needsForegroundRecovery = false
+        restartOnForeground = false
         lifecycleGeneration &+= 1
         let generation = lifecycleGeneration
         lifecycleTask?.cancel()
@@ -354,7 +369,7 @@ final class ChargingLiveActivityController {
             // phone or leaves the app. Keep the old activity if its replacement
             // cannot currently be requested.
             guard UIApplication.shared.applicationState == .active else {
-                self.needsForegroundRecovery = true
+                self.restartOnForeground = true
                 self.recoveryStatus = self.activity == nil ? .idle : .running
                 self.record("Recovery deferred until foreground after PiP preparation; current activity retained")
                 return
@@ -434,7 +449,7 @@ final class ChargingLiveActivityController {
             needsReplacement = true
         }
 
-        if needsReplacement {
+        if needsReplacement || restartOnForeground {
             restart(snapshot: snapshot,
                     leadingItem: leadingItem,
                     selectedMetric: selectedMetric,
@@ -459,6 +474,7 @@ final class ChargingLiveActivityController {
         pendingPresentationRepair = false
         presentationRepairFailed = false
         needsForegroundRecovery = false
+        restartOnForeground = false
         // Capture every ID before clearing local state. Older recovery races could
         // leave more than one activity behind, and ending only `.first` allowed the
         // remainder to consume the system activity limit.
@@ -493,8 +509,7 @@ final class ChargingLiveActivityController {
             )
             adopt(requested)
             lastRequestAt = date
-            lastUpdateEnqueuedAt = date
-            lastSuccessfulUpdateAt = date
+            nextUpdateAt = ContinuousClock.now.advanced(by: Self.updateInterval)
             lastLeadingItem = leadingItem
             lastMetric = selectedMetric
             schedulePendingStateTimeout(for: requested.id)
@@ -607,8 +622,7 @@ final class ChargingLiveActivityController {
                 }
                 adopt(requested)
                 lastRequestAt = .now
-                lastUpdateEnqueuedAt = .now
-                lastSuccessfulUpdateAt = .now
+                nextUpdateAt = ContinuousClock.now.advanced(by: Self.updateInterval)
                 lastLeadingItem = currentState.leadingItem ?? leadingItem
                 lastMetric = currentState.selectedMetric
                 schedulePendingStateTimeout(for: requested.id)
@@ -727,8 +741,6 @@ final class ChargingLiveActivityController {
 
         if let current = currentActivities.first {
             adopt(current)
-            lastSuccessfulUpdateAt = current.content.state.sampledAt ?? .now
-            lastUpdateEnqueuedAt = lastSuccessfulUpdateAt
             lastLeadingItem = nil
             lastMetric = nil
             recoveryStatus = .running
@@ -761,9 +773,7 @@ final class ChargingLiveActivityController {
                     self.recoveryStatus = .running
                     self.record("Activity \(activityID): active (system accepted)")
                 case .stale:
-                    // A stale activity can still accept an update. Foreground
-                    // recovery uses the confirmed-update timestamp to decide
-                    // whether it needs a complete replacement.
+                    // A stale activity can still accept the next reading.
                     break
                 case .ended, .dismissed:
                     self.retiredActivityIDs.insert(activityID)
@@ -811,8 +821,9 @@ final class ChargingLiveActivityController {
     private func resetLocalActivity() {
         activity = nil
         lastRequestAt = .distantPast
-        lastUpdateEnqueuedAt = .distantPast
-        lastSuccessfulUpdateAt = .distantPast
+        scheduledUpdate?.cancel()
+        scheduledUpdate = nil
+        nextUpdateAt = .now
         lastLeadingItem = nil
         lastMetric = nil
         pendingUpdate = nil
@@ -830,7 +841,7 @@ final class ChargingLiveActivityController {
     }
 
     private func beginUpdatingIfNeeded() {
-        guard lifecycleTask == nil, !needsForegroundRecovery, !updateInFlight,
+        guard lifecycleTask == nil, !needsForegroundRecovery, !updateInFlight, scheduledUpdate == nil,
               let content = pendingUpdate,
               let activity else { return }
 
@@ -850,6 +861,7 @@ final class ChargingLiveActivityController {
 
         let enqueuedAt = pendingUpdateEnqueuedAt ?? .now
         let startedAt = Date.now
+        nextUpdateAt = ContinuousClock.now.advanced(by: Self.updateInterval)
         let sampledAt = content.state.sampledAt
         pendingUpdate = nil
         pendingUpdateEnqueuedAt = nil
@@ -924,8 +936,11 @@ final class ChargingLiveActivityController {
            activity?.id == activityID {
             onUpdateTrace?(trace)
             needsForegroundRecovery = false
-            lastSuccessfulUpdateAt = .now
             record("Delayed update completed; existing activity resumed")
+            if let latestState, latestState.sampledAt != sampledAt {
+                pendingUpdate = content(for: latestState, at: .now)
+                pendingUpdateEnqueuedAt = .now
+            }
             if pendingUpdate != nil { beginUpdatingIfNeeded() }
             return
         }
@@ -940,7 +955,6 @@ final class ChargingLiveActivityController {
         inFlightActivityID = nil
 
         if succeeded {
-            lastSuccessfulUpdateAt = .now
             if pendingUpdate != nil { beginUpdatingIfNeeded() }
             return
         }

@@ -290,7 +290,6 @@ final class PowerMonitor {
     private var samplingCoordinator = SensorSamplingCoordinator()
     private var ioKitAvailable = false
     private var hidServiceCount: Int?
-    private var lastRefreshStartedAt = Date.distantPast
     private var tick = 0
     private var rescanWhenPrimaryReturns = false
     private var lastSampleWrite: Date = .distantPast
@@ -421,12 +420,12 @@ final class PowerMonitor {
         guard task == nil else { return }
         samplingCoordinator.start(at: ProcessInfo.processInfo.systemUptime)
         appendDiagnosticEvent("sampling started")
-        refresh()
+        refreshIfDue()
         task = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
-                self?.refresh()
+                self?.refreshIfDue()
             }
         }
     }
@@ -458,22 +457,14 @@ final class PowerMonitor {
     /// than a sleeping task in the background. Coalesce both drivers here so they
     /// never perform the relatively expensive IOKit/HID read twice in one second.
     func refreshIfDue(minimumInterval: TimeInterval = 0.8) {
-        guard samplingCoordinator.isSampling else { return }
-        guard Date.now.timeIntervalSince(lastRefreshStartedAt) >= minimumInterval else { return }
-        refresh()
-    }
-
-    // MARK: Refresh
-
-    func refresh() {
         // The normal HID client is never duplicated or called concurrently. If
         // its actor stalls, a separate HID-free probe can keep available system
         // information moving without presenting old temperatures as current.
         let previousMode = samplingCoordinator.isDegraded
-        let requests = samplingCoordinator.poll(at: ProcessInfo.processInfo.systemUptime)
+        let requests = samplingCoordinator.poll(at: ProcessInfo.processInfo.systemUptime,
+                                                minimumInterval: minimumInterval)
         updateSamplingMode(previouslyDegraded: previousMode)
         guard !requests.isEmpty else { return }
-        lastRefreshStartedAt = .now
         for ticket in requests {
             tick += 1
             let primary = ticket.source == .primary

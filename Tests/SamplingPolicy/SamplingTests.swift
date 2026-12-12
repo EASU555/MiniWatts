@@ -50,6 +50,30 @@ nonisolated struct SamplingHarness {
         check(harness.publications == 2, "An adjacent restarted read was lost")
         print("PASS: paused callbacks, discarded reads, overlap prevention and restart")
 
+        var drivers = SensorSamplingCoordinator()
+        drivers.start(at: 0)
+        let pulse = drivers.poll(at: 0).first!
+        check(drivers.finish(pulse, at: 0.02) == .publish, "PiP pulse was lost")
+        check(drivers.poll(at: 0.05).isEmpty, "Timer repeated the completed PiP sweep")
+        let timer = drivers.poll(at: 1).first!
+        check(drivers.finish(timer, at: 1.02) == .publish && drivers.poll(at: 1.1).isEmpty,
+              "PiP repeated a completed timer sweep")
+        let notification = drivers.poll(at: 1.2, minimumInterval: 0).first!
+        check(drivers.finish(notification, at: 1.22) == .publish, "Battery notification was throttled")
+        drivers.pause()
+        drivers.start(at: 1.25)
+        check(drivers.poll(at: 1.25).count == 1, "Resume was delayed by the previous sampling window")
+
+        var blocked = SensorSamplingCoordinator()
+        blocked.start(at: 0)
+        _ = blocked.poll(at: 0)
+        let delayed = blocked.poll(at: 10).first!
+        check(blocked.finish(delayed, at: 20) == .discard, "Stalled fallback was presented as fresh")
+        let replacement = blocked.poll(at: 20).first!
+        check(replacement.source == .fallback && blocked.finish(replacement, at: 20.1) == .publish,
+              "Discarding the stalled fallback prevented the next reading")
+        print("PASS: shared sampling cadence, immediate battery updates and stale fallback rejection")
+
         var coordinator = SensorSamplingCoordinator()
         coordinator.start(at: 0)
         let stalledPrimary = coordinator.poll(at: 0).first!

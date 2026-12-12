@@ -111,7 +111,7 @@ struct LiveActivityControlPanel: View {
     private var options: some View {
         @Bindable var monitor = monitor
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Changing these options automatically restarts the Live Activity. An active floating monitor briefly stops and then attempts to resume. Keep MiniWatts open until recovery finishes.")
+            Text("Changing these options restarts the Live Activity automatically while the floating monitor keeps running. If you leave first, the restart waits until you return.")
                 .font(.caption).foregroundStyle(Color.mwMuted)
                 .fixedSize(horizontal: false, vertical: true)
             PresentationPickerRow("Left side") {

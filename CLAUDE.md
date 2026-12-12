@@ -64,16 +64,17 @@ by several entries.
   restart supersedes any unfinished lifecycle task; a stalled ActivityKit end
   worker has a four-second lease so cleanup can retry. Never request a replacement
   while a retiring activity is still active, stale or pending, including after the
-  twelve-second release deadline. Explicit restarts temporarily release PiP first,
+  twelve-second release deadline. Coordinated restarts temporarily release PiP first,
   wait for a replacement to become active, then restore the window and its hidden
   state. `RootView` supplies those AVKit hooks; automatic foreground reconciliation
   does not interrupt PiP. A stale activity is updated in place unless an update
   actually timed out; that timeout still uses the existing recovery path.
   ActivityKit acceptance is not proof of island visibility.
   User changes to island display options are coalesced for 800 ms, then trigger
-  the coordinated presentation restart with the latest selections. Disabling the
-  activity cancels that pending restart; if the app is backgrounded, recovery is
-  deferred until foreground. A running PiP is briefly released and restored.
+  an ActivityKit-only restart with the latest selections. Disabling the activity
+  cancels that pending restart. In the background, keep sending samples to the
+  current activity and defer replacement until foreground. Only a coordinated
+  restart should release and restore PiP.
   Island temperature colors use iOS system thermal state (nominal/fair green,
   serious yellow, critical red), not sensor-specific Celsius limits. Power and
   network colors are magnitude bands, not health alarms; nil or stale data is gray.
