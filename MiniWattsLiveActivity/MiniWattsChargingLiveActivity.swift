@@ -341,6 +341,7 @@ private struct WidthAwareIslandSlot: View {
             }
         case .minimal:
             MinimalMetricContent(state: state, isStale: isStale, limitedWidth: limitedWidth)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }
@@ -364,6 +365,7 @@ private struct MinimalMetricContent: View {
     let isStale: Bool
     let limitedWidth: Bool
     private var metric: LiveActivityMetric { state.minimalMetric ?? state.selectedMetric }
+    private var isTemperatureReading: Bool { metric.isTemperature || metric == .batteryTemperaturePeak }
 
     @ViewBuilder var body: some View {
         Group {
@@ -380,15 +382,19 @@ private struct MinimalMetricContent: View {
                 Image(systemName: "pause.fill")
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Reading paused")
-            } else if limitedWidth && metric == .batteryTemperature {
-                if let reading = LimitedIslandReading.batteryTemperature(state.batteryTemperature) {
-                    // Preserve the decimal and degree symbol before trend arrows
-                    // or secondary metrics; shrink only as much as needed.
+            } else if isTemperatureReading {
+                if let reading = LimitedIslandReading.temperature(numericValue(for: metric, state: state)) {
+                    // A 28 pt circle cannot contain a 28 pt wide rectangle.
+                    // Keep the whole fractional reading inside a 23 x 13 pt box.
                     Text(verbatim: reading)
-                        .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                        .font(.system(size: limitedWidth ? 11 : 12, weight: .bold).monospacedDigit())
+                        .fontWidth(.condensed)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .frame(width: 28)
+                        .allowsTightening(true)
+                        .multilineTextAlignment(.center)
+                        .frame(width: limitedWidth ? 23 : nil, height: limitedWidth ? 13 : nil,
+                               alignment: .center)
                         .foregroundStyle(color(for: metric, state: state))
                         .accessibilityLabel(label(for: metric))
                         .accessibilityValue(Text(verbatim: formattedValue(for: metric, state: state)))
@@ -426,7 +432,7 @@ private struct MinimalMetricContent: View {
                 unavailable
             }
         }
-        .frame(maxWidth: limitedWidth ? 28 : nil)
+        .frame(maxWidth: limitedWidth && !isTemperatureReading ? 28 : nil, alignment: .center)
     }
 
     private var unavailable: some View {

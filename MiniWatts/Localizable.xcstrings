@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Waiting for background refresh": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在等待后台刷新启动" } }
+      }
+    },
+    "Keep MiniWatts open until iOS confirms that Picture in Picture has started.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请先保持 MiniWatts 在前台，等系统确认画中画已启动后再离开。" } }
+      }
+    },
+    "Live Activity is updating in the foreground only": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "实时活动仅在前台刷新" } }
+      }
+    },
+    "Restart the floating monitor below to resume background readings.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请在下方重新开启悬浮监视器，恢复后台采样。" } }
+      }
+    },
     "Enter 1–100 Wh, then tap Done to save.": {
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "输入 1–100 Wh，然后点「完成」保存。" } }

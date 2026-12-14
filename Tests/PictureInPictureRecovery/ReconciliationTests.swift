@@ -7,6 +7,33 @@ import Foundation
 
     static func main() {
         typealias Policy = PictureInPictureReconciliationPolicy
+        let start = ContinuousClock.now
+        var recovery = PictureInPictureStartRecovery()
+        recovery.begin(at: start)
+        check(!recovery.expired(at: start.advanced(by: .seconds(2))),
+              "A normal transition should be allowed to finish")
+        let expired = recovery.expired(at: start.advanced(by: .seconds(184)))
+        check(Policy.foreground(isStarting: true, startTaskExists: true,
+                                localActive: false, systemActive: false,
+                                systemSuspended: false, startExpired: expired) == .retryStart,
+              "An old sleeping task kept an interrupted start alive")
+        check(Policy.foreground(isStarting: true, startTaskExists: true,
+                                localActive: false, systemActive: true,
+                                systemSuspended: false, startExpired: expired) == .completeStart,
+              "An active system window must win over a timeout")
+        check(Policy.foreground(isStarting: true, startTaskExists: true,
+                                localActive: false, systemActive: false,
+                                systemSuspended: true, startExpired: expired) == .wait,
+              "A suspended window was restarted")
+        recovery.deferInterruptedStart()
+        check(recovery.consumeRetry(), "Interrupted start did not retry in the foreground")
+        recovery.deferInterruptedStart()
+        check(!recovery.consumeRetry(), "Repeated foreground entries caused a retry loop")
+        recovery.begin()
+        recovery.deferInterruptedStart()
+        recovery.cancel()
+        check(!recovery.consumeRetry(), "User cancellation reopened PiP")
+        print("PASS: interrupted PiP start recovery respects time, cancellation and the retry limit")
         check(Policy.foreground(isStarting: true, startTaskExists: true,
                                 localActive: false, systemActive: false,
                                 systemSuspended: false) == .wait,

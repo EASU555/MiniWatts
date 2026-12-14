@@ -135,6 +135,7 @@ final class TelemetryPictureInPictureController: NSObject {
     var contentMode: TelemetryPictureInPictureContentMode {
         didSet {
             guard contentMode != oldValue else { return }
+            startRecovery.cancel()
             cancelPendingAutomaticHide()
             ProblemReportRecorder.shared.record("pip", "mode=\(contentMode.rawValue)")
             UserDefaults.standard.set(contentMode.rawValue, forKey: Self.contentModeKey)
@@ -186,6 +187,7 @@ final class TelemetryPictureInPictureController: NSObject {
             + "autoHide=\(automaticallyHideOnStart) autoHidePending=\(automaticHideIntent.isPending) "
             + "systemActive=\(pictureInPictureController?.isPictureInPictureActive.description ?? "none") "
             + "systemSuspended=\(pictureInPictureController?.isPictureInPictureSuspended.description ?? "none") "
+            + "sourceReady=\(sourceIsReady) foregroundRetry=\(startRecovery.retryPending) "
             + "activityRepair=\(activityRecoveryResume != nil) resumePending=\(resumeAfterActivityRecoveryPending) "
             + "power=\(showPower) temperatures=\(showTemperatures) "
             + "layout=\(layout.rawValue) component=\(temperatureSelection.rawValue) "
@@ -206,6 +208,7 @@ final class TelemetryPictureInPictureController: NSObject {
     /// remains on an endless spinner, then rebuild the controller once automatically.
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var startAttempt = 0
+    @ObservationIgnored private var startRecovery = PictureInPictureStartRecovery()
     /// AVKit occasionally omits `didStop` after an interrupted system session.
     /// Bound the stop just like the start so a stale controller cannot make every
     /// later tap a no-op until the process is killed.
@@ -340,9 +343,20 @@ final class TelemetryPictureInPictureController: NSObject {
     }
 
     func start() {
-        recordState("action: start requested; \(diagnosticSummary)")
+        start(retryingInterruptedStart: false)
+    }
+
+    private func start(retryingInterruptedStart: Bool) {
         guard isSupported, hasSelectedContent, !keepsSensorSamplingActive,
               activityRecoveryResume == nil else { return }
+        if retryingInterruptedStart {
+            guard UIApplication.shared.applicationState == .active,
+                  startRecovery.consumeRetry() else { return }
+            recordState("retrying interrupted start in foreground")
+        } else {
+            startRecovery.begin()
+            recordState("action: start requested; \(diagnosticSummary)")
+        }
         cancelPendingAutomaticHide()
         deferredStartGeneration &+= 1
         if pictureInPictureController?.isPictureInPictureActive == true {
@@ -366,17 +380,18 @@ final class TelemetryPictureInPictureController: NSObject {
             return
         }
 
-        // Recreate the controller only after the media audio session is active and
-        // the source layer is attached to a visible view. A controller created by
-        // SwiftUI's early makeUIView pass can otherwise remain permanently unable
-        // to enter PiP even after the preview begins displaying frames.
+        // Keep a ready, attached video-call source long enough for AVKit to
+        // present it. Replacing it on every tap races the first layout commit.
         sourceView?.layoutIfNeeded()
         isStarting = true
-        if contentMode == .hiddenCarrier {
-            // A vanished 0.1 pt carrier is not a viable source for the next PiP.
+        if contentMode == .hiddenCarrier,
+           videoCallSourceView?.window != nil,
+           pictureInPictureController?.isPictureInPicturePossible == true {
             applyVideoCallGeometry(hidden: false)
+            recordState("using attached video-call source")
+        } else {
+            rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         }
-        rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         renderLatest()
         ensurePictureInPictureController()
 
@@ -390,6 +405,7 @@ final class TelemetryPictureInPictureController: NSObject {
 
     func stop() {
         recordState("action: stop requested")
+        startRecovery.cancel()
         cancelPendingAutomaticHide()
         isRestoringPresentation = false
         if activityRecoveryResume != nil {
@@ -399,11 +415,17 @@ final class TelemetryPictureInPictureController: NSObject {
         resumeAfterActivityRecoveryPending = false
         deferredStartGeneration &+= 1
         pendingStartAfterStop = false
+        let cancelledStart = isStarting
         invalidateStartAttempt()
         isStarting = false
         stopBackgroundPulseDriver()
         guard let controller = pictureInPictureController,
               isActive || controller.isPictureInPictureActive else {
+            if cancelledStart {
+                let previous = pictureInPictureController
+                discardPictureInPictureController()
+                previous?.stopPictureInPicture()
+            }
             completeStopAttempt()
             return
         }
@@ -433,13 +455,19 @@ final class TelemetryPictureInPictureController: NSObject {
             isStarting: isStarting, startTaskExists: startTask != nil,
             localActive: isActive,
             systemActive: controller?.isPictureInPictureActive == true,
-            systemSuspended: controller?.isPictureInPictureSuspended == true
+            systemSuspended: controller?.isPictureInPictureSuspended == true,
+            startExpired: startRecovery.expired()
         ) {
         case .completeStart:
             completeStartAttempt(startAttempt)
         case .failOrphanedStart:
             failStartAttempt(startAttempt, message: "Picture in Picture could not start.")
+        case .retryStart:
+            recordState("foreground: expired unconfirmed start; \(diagnosticSummary)")
+            startRecovery.deferInterruptedStart()
+            failStartAttempt(startAttempt, message: "Picture in Picture could not start.")
         case .adoptActive:
+            startRecovery.cancel()
             recordState("foreground: adopted active system PiP")
             isActive = true
             errorMessage = nil
@@ -451,7 +479,11 @@ final class TelemetryPictureInPictureController: NSObject {
             // The existing start watchdog remains in charge of a pending start.
             break
         }
-        retryActivityRecoveryInForeground()
+        if startRecovery.retryPending, !keepsSensorSamplingActive, !isRepairingLiveActivity {
+            start(retryingInterruptedStart: true)
+        } else {
+            retryActivityRecoveryInForeground()
+        }
     }
 
     private func retryActivityRecoveryInForeground() {
@@ -465,6 +497,7 @@ final class TelemetryPictureInPictureController: NSObject {
     /// In-place escape hatch for an AVKit transition that stopped sending
     /// callbacks. This remains available even while the primary button spins.
     func resetAndRestart() {
+        startRecovery.cancel()
         recordState("action: reset and restart requested; \(diagnosticSummary)")
         cancelPendingAutomaticHide()
         if isActive && pictureInPictureController?.isPictureInPictureActive != true {
@@ -547,6 +580,7 @@ final class TelemetryPictureInPictureController: NSObject {
     /// observe the original AVKit controller stopping, rather than considering a
     /// locally discarded controller proof that iOS released its presentation.
     func prepareForLiveActivityRecovery() async -> Bool {
+        startRecovery.cancel()
         if activityRecoveryResume == nil {
             activityRecoveryResume = ActivityRecoveryResume(
                 shouldResume: keepsSensorSamplingActive
@@ -630,15 +664,20 @@ final class TelemetryPictureInPictureController: NSObject {
     private func performStart(attempt: Int, repairsRemaining: Int) async {
         // AVKit needs a committed, displayed source before PiP becomes possible.
         // KVO usually updates immediately; this bounded poll covers late delivery.
-        for _ in 0..<40 {
+        let readyDeadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while ContinuousClock.now < readyDeadline {
             guard isCurrentStartAttempt(attempt) else { return }
             refreshPossibleState()
-            if isPossible { break }
+            if isPossible && sourceIsReady && UIApplication.shared.applicationState == .active { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard isCurrentStartAttempt(attempt) else { return }
+        guard UIApplication.shared.applicationState == .active else {
+            failStartAttempt(attempt, message: "Picture in Picture could not start.")
+            return
+        }
         guard let controller = pictureInPictureController,
-              controller.isPictureInPicturePossible else {
+              controller.isPictureInPicturePossible, sourceIsReady else {
             if repairsRemaining > 0 {
                 await repairAndRetryStart(
                     attempt: attempt,
@@ -653,11 +692,13 @@ final class TelemetryPictureInPictureController: NSObject {
             return
         }
 
+        startRecovery.armDeadline()
+        recordState("asking AVKit to start; repairsRemaining=\(repairsRemaining) \(diagnosticSummary)")
         controller.startPictureInPicture()
 
         // A controller left behind by a force-quit can accept start without sending
         // either didStart or failedToStart. Give that transition a finite deadline.
-        for _ in 0..<50 {
+        while !startRecovery.expired() {
             guard isCurrentStartAttempt(attempt) else { return }
             if controller.isPictureInPictureActive {
                 completeStartAttempt(attempt)
@@ -666,7 +707,13 @@ final class TelemetryPictureInPictureController: NSObject {
             try? await Task.sleep(for: .milliseconds(100))
         }
 
-        guard repairsRemaining > 0 else {
+        guard isCurrentStartAttempt(attempt) else { return }
+        if controller.isPictureInPictureActive {
+            completeStartAttempt(attempt)
+            return
+        }
+        recordState("AVKit start unconfirmed at deadline; \(diagnosticSummary)")
+        guard repairsRemaining > 0, UIApplication.shared.applicationState == .active else {
             failStartAttempt(attempt, message: "Picture in Picture could not start.")
             return
         }
@@ -676,12 +723,22 @@ final class TelemetryPictureInPictureController: NSObject {
         )
     }
 
+    private var sourceIsReady: Bool {
+        guard let sourceView, sourceView.window != nil, !sourceView.bounds.isEmpty else { return false }
+        if contentMode == .hiddenCarrier {
+            return videoCallSourceView?.window != nil && videoCallSourceView?.superview === sourceView
+        }
+        return displayLayer.superlayer === sourceView.layer
+    }
+
     private func repairAndRetryStart(attempt: Int, repairsRemaining: Int) async {
         guard isCurrentStartAttempt(attempt) else { return }
-        pictureInPictureController?.stopPictureInPicture()
+        let previous = pictureInPictureController
+        discardPictureInPictureController()
+        previous?.stopPictureInPicture()
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: [.notifyOthersOnDeactivation])
-        rebuildRenderingPipeline()
+        rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         if contentMode == .liveReadings {
             renderLatest()
         }
@@ -690,6 +747,10 @@ final class TelemetryPictureInPictureController: NSObject {
         // freshly built controller to claim PiP again.
         try? await Task.sleep(for: .milliseconds(350))
         guard isCurrentStartAttempt(attempt) else { return }
+        guard UIApplication.shared.applicationState == .active else {
+            failStartAttempt(attempt, message: "Picture in Picture could not start.")
+            return
+        }
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
@@ -709,6 +770,8 @@ final class TelemetryPictureInPictureController: NSObject {
 
     private func completeStartAttempt(_ attempt: Int) {
         guard startAttempt == attempt else { return }
+        startRecovery.cancel()
+        recordState("AVKit confirmed PiP start")
         invalidateStartAttempt()
         isStarting = false
         isActive = true
@@ -721,15 +784,22 @@ final class TelemetryPictureInPictureController: NSObject {
 
     private func failStartAttempt(_ attempt: Int, message: LocalizedStringResource) {
         guard startAttempt == attempt else { return }
+        if UIApplication.shared.applicationState != .active {
+            startRecovery.deferInterruptedStart()
+            recordState("start interrupted offscreen; foregroundRetry=\(startRecovery.retryPending)")
+        }
         cancelPendingAutomaticHide()
         invalidateStartAttempt()
+        let previous = pictureInPictureController
+        discardPictureInPictureController()
+        previous?.stopPictureInPicture()
         isStarting = false
         isActive = false
         stopBackgroundPulseDriver()
         deactivateAudioSession()
         errorMessage = message
         displayLayer.sampleBufferRenderer.flush()
-        rebuildRenderingPipeline()
+        rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         if contentMode == .liveReadings {
             renderLatest()
         }
@@ -1347,6 +1417,7 @@ extension TelemetryPictureInPictureController: AVPictureInPictureControllerDeleg
         // `willStart` is not a terminal result. Keep the watchdog alive until AVKit
         // confirms didStart; otherwise a half-finished transition can look active
         // internally while no system PiP window was actually created.
+        recordState("AVKit willStart")
         errorMessage = nil
     }
 

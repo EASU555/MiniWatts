@@ -54,14 +54,17 @@ import Foundation
               .resolvedMetric(primary: .chargingPower) == .chargingPower,
               "Following the right side must remain an available explicit choice")
         let english = Locale(identifier: "en_US")
-        check(LimitedIslandReading.batteryTemperature(40.8, locale: english) == "40.8°",
+        check(LimitedIslandReading.temperature(40.8, locale: english) == "40.8°",
               "Limited island must retain the decimal and degree symbol")
-        check(LimitedIslandReading.batteryTemperature(9.0, locale: english) == "9.0°",
+        check(LimitedIslandReading.temperature(9.0, locale: english) == "9.0°",
               "Limited island should retain a trailing fractional digit")
-        check(LimitedIslandReading.batteryTemperature(nil, locale: english) == nil &&
-              LimitedIslandReading.batteryTemperature(.nan, locale: english) == nil &&
-              LimitedIslandReading.batteryTemperature(.infinity, locale: english) == nil &&
-              LimitedIslandReading.batteryTemperature(151, locale: english) == nil,
+        check(LimitedIslandReading.temperature(36.5, locale: Locale(identifier: "zh_Hans_CN")) == "36.5°"
+              && LimitedIslandReading.temperature(100.2, locale: english) == "100.2°",
+              "Narrow temperatures lost the fractional digit or unit")
+        check(LimitedIslandReading.temperature(nil, locale: english) == nil &&
+              LimitedIslandReading.temperature(.nan, locale: english) == nil &&
+              LimitedIslandReading.temperature(.infinity, locale: english) == nil &&
+              LimitedIslandReading.temperature(151, locale: english) == nil,
               "Missing or invalid temperature must not become a plausible reading")
         print("PASS: limited-island temperature priority, saved choices and complete formatting")
 

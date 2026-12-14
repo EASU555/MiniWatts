@@ -134,7 +134,7 @@ nonisolated enum LiveActivityMinimalSelection: String, CaseIterable, Identifiabl
 
 /// Keep the entire temperature and its unit when the system grants only 28 pt.
 nonisolated enum LimitedIslandReading {
-    static func batteryTemperature(_ value: Double?, locale: Locale = .current) -> String? {
+    static func temperature(_ value: Double?, locale: Locale = .current) -> String? {
         guard let value, value.isFinite, (-40...150).contains(value) else { return nil }
         return value.formatted(.number.locale(locale).precision(.fractionLength(1))) + "°"
     }

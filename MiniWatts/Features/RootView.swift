@@ -26,8 +26,9 @@ struct RootView: View {
             // window hierarchy. Hosting it here avoids Settings redraws moving or
             // destroying the active PiP source.
             TelemetryPictureInPicturePreview(controller: pictureInPicture)
-                .frame(width: 16, height: 9)
-                .opacity(0.02)
+                .frame(width: pictureInPicture.contentMode == .hiddenCarrier ? 300 : 16,
+                       height: pictureInPicture.contentMode == .hiddenCarrier ? 169 : 9)
+                .opacity(pictureInPicture.contentMode == .hiddenCarrier ? 1 : 0.02)
                 .allowsHitTesting(false)
         }
         .task {

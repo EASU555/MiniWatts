@@ -5,6 +5,7 @@ import UIKit
 /// RootView retains the AVKit source independently of these disclosures.
 struct LiveActivityControlPanel: View {
     @Environment(PowerMonitor.self) private var monitor
+    @Environment(TelemetryPictureInPictureController.self) private var pictureInPicture
     @Environment(\.openURL) private var openURL
     @State private var showingProblemReport = false
     @State private var showingOptions = false
@@ -91,8 +92,17 @@ struct LiveActivityControlPanel: View {
                 PresentationStatusRow(title: "Recovering Live Activity", symbol: "arrow.clockwise", tint: .mwAccent,
                                       detail: "Keep MiniWatts open while iOS starts the replacement.")
             case .running:
-                PresentationStatusRow(title: "Live Activity is active", symbol: "checkmark.circle", tint: .mwBattery,
-                                      detail: "iOS controls island visibility. If it is missing, restart here even if the Lock Screen card is still visible.")
+                if pictureInPicture.isStarting {
+                    PresentationStatusRow(title: "Waiting for background refresh", symbol: "hourglass", tint: .mwLoss,
+                                          detail: "Keep MiniWatts open until iOS confirms that Picture in Picture has started.")
+                } else if !pictureInPicture.isActive && pictureInPicture.errorMessage != nil {
+                    PresentationStatusRow(title: "Live Activity is updating in the foreground only",
+                                          symbol: "exclamationmark.triangle", tint: .mwLoss,
+                                          detail: "Restart the floating monitor below to resume background readings.")
+                } else {
+                    PresentationStatusRow(title: "Live Activity is active", symbol: "checkmark.circle", tint: .mwBattery,
+                                          detail: "iOS controls island visibility. If it is missing, restart here even if the Lock Screen card is still visible.")
+                }
             case .failed:
                 PresentationStatusRow(title: "Live Activity needs attention", symbol: "exclamationmark.triangle", tint: .mwDanger,
                                       detail: "Keep MiniWatts open and retry. If recovery fails again, export a problem report below.")

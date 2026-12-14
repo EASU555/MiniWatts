@@ -861,6 +861,14 @@ final class ChargingLiveActivityController {
 
         let enqueuedAt = pendingUpdateEnqueuedAt ?? .now
         let startedAt = Date.now
+        // A scheduled send can wake minutes after the app was suspended.
+        // Let a new reading go first instead of consuming its slot with old data.
+        if startedAt.timeIntervalSince(enqueuedAt) >= Self.staleInterval {
+            pendingUpdate = nil
+            pendingUpdateEnqueuedAt = nil
+            record("Discarded queued Live Activity update after suspension")
+            return
+        }
         nextUpdateAt = ContinuousClock.now.advanced(by: Self.updateInterval)
         let sampledAt = content.state.sampledAt
         pendingUpdate = nil
