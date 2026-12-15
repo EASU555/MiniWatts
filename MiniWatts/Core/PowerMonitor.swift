@@ -178,6 +178,11 @@ final class PowerMonitor {
         }
     }
 
+    func refreshLiveActivityAfterPiPStart() {
+        guard liveActivityEnabled else { return }
+        liveActivityController.refreshAfterPiPStart()
+    }
+
     /// Explicit recovery path for an ActivityKit presentation that disappeared
     /// while its retained Activity object still claims to be active.
     func restoreDynamicIsland() {

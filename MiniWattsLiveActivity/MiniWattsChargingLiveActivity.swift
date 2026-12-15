@@ -341,7 +341,6 @@ private struct WidthAwareIslandSlot: View {
             }
         case .minimal:
             MinimalMetricContent(state: state, isStale: isStale, limitedWidth: limitedWidth)
-                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }

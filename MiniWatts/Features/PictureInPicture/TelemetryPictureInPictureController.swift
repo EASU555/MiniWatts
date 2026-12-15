@@ -380,18 +380,14 @@ final class TelemetryPictureInPictureController: NSObject {
             return
         }
 
-        // Keep a ready, attached video-call source long enough for AVKit to
-        // present it. Replacing it on every tap races the first layout commit.
+        // Do not reuse the controller made during SwiftUI layout, before the
+        // session was activated. Keep the host mounted and rebuild its surface.
         sourceView?.layoutIfNeeded()
         isStarting = true
-        if contentMode == .hiddenCarrier,
-           videoCallSourceView?.window != nil,
-           pictureInPictureController?.isPictureInPicturePossible == true {
+        if contentMode == .hiddenCarrier {
             applyVideoCallGeometry(hidden: false)
-            recordState("using attached video-call source")
-        } else {
-            rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         }
+        rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         renderLatest()
         ensurePictureInPictureController()
 
@@ -662,6 +658,11 @@ final class TelemetryPictureInPictureController: NSObject {
     }
 
     private func performStart(attempt: Int, repairsRemaining: Int) async {
+        // Let the new carrier's layout commit even if AVKit reports possible
+        // synchronously. The checks below still bound interrupted starts.
+        if contentMode == .hiddenCarrier {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         // AVKit needs a committed, displayed source before PiP becomes possible.
         // KVO usually updates immediately; this bounded poll covers late delivery.
         let readyDeadline = ContinuousClock.now.advanced(by: .seconds(4))

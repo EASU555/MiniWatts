@@ -238,6 +238,23 @@ final class ChargingLiveActivityController {
         }
     }
 
+    /// Re-submit the current reading once after AVKit presents its window.
+    /// This is never a request to end, create or restart either presentation.
+    func refreshAfterPiPStart() {
+        record("PiP settled; \(diagnosticSummary) \(contentDiagnosticSummary)")
+        guard enabled, lifecycleTask == nil, !needsForegroundRecovery,
+              !restartOnForeground, !updateInFlight, let activity,
+              activity.activityState == .active || activity.activityState == .stale,
+              let state = latestState, let sampledAt = state.sampledAt else { return }
+        let now = Date.now
+        guard now.timeIntervalSince(sampledAt) < Self.staleInterval else { return }
+        scheduledUpdate?.cancel()
+        scheduledUpdate = nil
+        pendingUpdate = content(for: state, at: now)
+        pendingUpdateEnqueuedAt = now
+        beginUpdatingIfNeeded()
+    }
+
     /// Ends every activity from this app, waits for ActivityKit to release the
     /// system presentation, then requests a completely new one. Use this for an
     /// explicit user restart: a cached activity can remain `.active` even when its

@@ -72,6 +72,29 @@ struct PowerSnapshot {
               "Earlier Live Activity state no longer decodes")
         check(decoded.telemetry == nil, "Earlier activity acquired invented telemetry")
 
+        // Confirming a PiP start must not replace a running activity, refresh
+        // the age of the reading or resurrect an activity disabled mid-start.
+        TestSystem.reset()
+        let coexistence = ChargingLiveActivityController()
+        tick(coexistence)
+        let existing = Activity<MiniWattsActivityAttributes>.activities.first!
+        let originalContent = existing.content
+        coexistence.refreshAfterPiPStart()
+        for _ in 0..<50 {
+            if !TestSystem.updates.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        check(TestSystem.requests == 1 && TestSystem.endings.isEmpty &&
+              TestSystem.updates == [existing.id], "PiP must refresh the existing activity once")
+        check(existing.content.state.sampledAt == originalContent.state.sampledAt &&
+              existing.content.staleDate == originalContent.staleDate,
+              "PiP start extended the life of a reading")
+        tick(coexistence, enabled: false)
+        coexistence.refreshAfterPiPStart()
+        try? await Task.sleep(for: .milliseconds(150))
+        check(TestSystem.requests == 1 && TestSystem.updates.count == 1,
+              "Late PiP confirmation revived a disabled activity")
+
         // Staleness after suspension is recoverable without disrupting PiP.
         TestSystem.reset()
         let staleRecovery = ChargingLiveActivityController()
