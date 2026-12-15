@@ -67,6 +67,9 @@ final class ChargingLiveActivityController {
     private var pendingStateActivityID: String?
     private var enabled = false
     private var relevanceScore: Double = 1
+    private var pipPriority = false
+    private var prePiPActivityID: String?
+    private var effectiveScore: Double { pipPriority ? 1 : relevanceScore }
     var telemetry: LiveActivityTelemetry?
     var showsTemperatureTrend = true
     private var needsForegroundRecovery = false
@@ -131,7 +134,7 @@ final class ChargingLiveActivityController {
             + "pipReleaseFailed=\(presentationRepairFailed) "
             + "automaticRetries=\(automaticRecoveryCount) "
             + "restartOnForeground=\(restartOnForeground) stalledUpdate=\(needsForegroundRecovery) "
-            + "restarting=\(lifecycleTask != nil) relevance=\(relevanceScore) "
+            + "restarting=\(lifecycleTask != nil) relevance=\(effectiveScore) saved=\(relevanceScore) pipPriority=\(pipPriority) "
             + "appState=\(UIApplication.shared.applicationState)"
     }
 
@@ -216,6 +219,7 @@ final class ChargingLiveActivityController {
             return
         }
 
+        if handOffAfterPiPIfNeeded(state: state, now: now) { return }
         let immediate = forceUpdate || leadingItem != lastLeadingItem || selectedMetric != lastMetric
         lastLeadingItem = leadingItem
         lastMetric = selectedMetric
@@ -235,6 +239,59 @@ final class ChargingLiveActivityController {
                 self.scheduledUpdate = nil
                 self.beginUpdatingIfNeeded()
             }
+        }
+    }
+
+    /// Scope the change to a confirmed PiP session. If the user has already
+    /// switched apps, only a subsequent foreground sample may request a card.
+    func setPiPPriority(_ active: Bool) {
+        guard pipPriority != active else { return }
+        pipPriority = active
+        prePiPActivityID = active && enabled ? activity?.id : nil
+        record("PiP priority changed; \(diagnosticSummary)")
+        if active, lifecycleTask == nil, !needsForegroundRecovery, !restartOnForeground,
+           let state = latestState {
+            _ = handOffAfterPiPIfNeeded(state: state, now: .now)
+        } else if !active {
+            refreshAfterPiPStart()
+        }
+    }
+
+    private func handOffAfterPiPIfNeeded(
+        state: MiniWattsActivityAttributes.ContentState, now: Date
+    ) -> Bool {
+        guard let oldID = prePiPActivityID, UIApplication.shared.applicationState == .active else { return false }
+        prePiPActivityID = nil
+        guard let current = activity, current.id == oldID,
+              current.activityState == .active || current.activityState == .stale,
+              preferenceRestartTask == nil, !pendingPresentationRepair,
+              Self.areActivitiesEnabled, let sampledAt = state.sampledAt,
+              now.timeIntervalSince(sampledAt) < Self.staleInterval else { return false }
+        do {
+            let candidate = try Activity.request(
+                attributes: MiniWattsActivityAttributes(startedAt: current.attributes.startedAt),
+                content: content(for: state, at: now), pushType: nil)
+            guard candidate.id != oldID else { return false }
+            guard candidate.activityState == .active else {
+                retiredActivityIDs.insert(candidate.id)
+                scheduleEnds(for: [candidate.id])
+                record("PiP handoff unconfirmed; retained \(oldID)")
+                return false
+            }
+            resetLocalActivity()
+            adopt(candidate)
+            lastRequestAt = now
+            nextUpdateAt = ContinuousClock.now.advanced(by: Self.updateInterval)
+            lastLeadingItem = state.leadingItem
+            lastMetric = state.selectedMetric
+            retiredActivityIDs.insert(oldID)
+            scheduleEnds(for: [oldID])
+            reportRequested(candidate)
+            record("PiP handoff accepted \(oldID) -> \(candidate.id); \(contentDiagnosticSummary)")
+            return true
+        } catch {
+            record("PiP handoff rejected; retained \(oldID) code=\((error as NSError).code)")
+            return false
         }
     }
 
@@ -483,6 +540,7 @@ final class ChargingLiveActivityController {
     }
 
     func endIfNeeded() {
+        prePiPActivityID = nil
         preferenceRestartTask?.cancel()
         preferenceRestartTask = nil
         // The disabled sensor tick must not repeatedly cancel an in-progress stop.
@@ -1002,7 +1060,7 @@ final class ChargingLiveActivityController {
             state: state,
             // Changing a display option must not make an old sensor sample fresh.
             staleDate: min(date, state.sampledAt ?? date).addingTimeInterval(Self.staleInterval),
-            relevanceScore: relevanceScore
+            relevanceScore: effectiveScore
         )
     }
 

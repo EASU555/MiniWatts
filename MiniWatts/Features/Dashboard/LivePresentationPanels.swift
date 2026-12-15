@@ -4,6 +4,7 @@ import UIKit
 /// Keep daily actions visible; configuration and technical evidence are opt-in.
 /// RootView retains the AVKit source independently of these disclosures.
 struct LiveActivityControlPanel: View {
+    @AppStorage("prioritizeIslandDuringPiP") private var prioritizeIslandDuringPiP = true
     @Environment(PowerMonitor.self) private var monitor
     @Environment(TelemetryPictureInPictureController.self) private var pictureInPicture
     @Environment(\.openURL) private var openURL
@@ -176,6 +177,10 @@ struct LiveActivityControlPanel: View {
                 .font(.caption).foregroundStyle(Color.mwMuted)
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("Advanced priority setting") {
+                Toggle("Prioritize the island during Picture in Picture", isOn: $prioritizeIslandDuringPiP)
+                Text("While Picture in Picture runs, use score 1 and request a new activity once in the foreground. Your saved score returns when the window closes. iOS decides visibility.")
+                    .font(.caption).foregroundStyle(Color.mwMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 PresentationPickerRow("Relevance score (experimental)") {
                     Picker("Relevance score (experimental)", selection: $monitor.liveActivityRelevanceScore) {
                         Text("1 · Current default").tag(1)

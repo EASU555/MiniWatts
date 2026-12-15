@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Prioritize the island during Picture in Picture": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "画中画期间优先显示灵动岛" } }
+      }
+    },
+    "While Picture in Picture runs, use score 1 and request a new activity once in the foreground. Your saved score returns when the window closes. iOS decides visibility.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "画中画运行期间临时使用优先级 1，在前台重新申请一次实时活动。关闭小窗后恢复原优先级。是否显示由系统决定。" } }
+      }
+    },
     "Waiting for background refresh": {
       "localizations": {
         "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在等待后台刷新启动" } }

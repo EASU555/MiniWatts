@@ -178,6 +178,10 @@ final class PowerMonitor {
         }
     }
 
+    func setPiPPriority(_ active: Bool) {
+        liveActivityController.setPiPPriority(active)
+    }
+
     func refreshLiveActivityAfterPiPStart() {
         guard liveActivityEnabled else { return }
         liveActivityController.refreshAfterPiPStart()

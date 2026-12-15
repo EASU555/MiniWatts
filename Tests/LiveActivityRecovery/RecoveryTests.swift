@@ -95,6 +95,38 @@ struct PowerSnapshot {
         check(TestSystem.requests == 1 && TestSystem.updates.count == 1,
               "Late PiP confirmation revived a disabled activity")
 
+        TestSystem.reset()
+        let pipHandoff = ChargingLiveActivityController()
+        pipHandoff.setRelevanceScore(0)
+        tick(pipHandoff)
+        let beforePiP = Activity<MiniWattsActivityAttributes>.activities.first!
+        UIApplication.shared.applicationState = .background
+        pipHandoff.setPiPPriority(true)
+        tick(pipHandoff)
+        check(TestSystem.requests == 1 && TestSystem.endings.isEmpty, "Background handoff attempted")
+        UIApplication.shared.applicationState = .active
+        tick(pipHandoff)
+        pipHandoff.setPiPPriority(true)
+        tick(pipHandoff)
+        try? await Task.sleep(for: .milliseconds(180))
+        let afterPiP = Activity<MiniWattsActivityAttributes>.activities.first!
+        check(TestSystem.requests == 2 && TestSystem.endings == [beforePiP.id] &&
+              afterPiP.id != beforePiP.id && afterPiP.content.relevanceScore == 1 &&
+              afterPiP.attributes.startedAt == beforePiP.attributes.startedAt,
+              "PiP should replace once, preserving the start time")
+        pipHandoff.setPiPPriority(false)
+        try? await Task.sleep(for: .milliseconds(150))
+        check(afterPiP.content.relevanceScore == 0, "PiP overrode the saved score after closing")
+        TestSystem.configure(pending: true)
+        pipHandoff.setPiPPriority(true)
+        tick(pipHandoff)
+        try? await Task.sleep(for: .milliseconds(180))
+        check(TestSystem.requests == 3 && !TestSystem.endings.contains(afterPiP.id) &&
+              Activity<MiniWattsActivityAttributes>.activities.map(\.id) == [afterPiP.id],
+              "Unconfirmed handoff removed the healthy card or leaked an extra one")
+        pipHandoff.endIfNeeded()
+        try? await Task.sleep(for: .milliseconds(150))
+
         // Staleness after suspension is recoverable without disrupting PiP.
         TestSystem.reset()
         let staleRecovery = ChargingLiveActivityController()

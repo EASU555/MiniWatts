@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(TelemetryPictureInPictureController.self) private var pictureInPicture
     @Environment(\.scenePhase) private var scenePhase
     @State private var widgetPublisher = WidgetPublisher()
+    @AppStorage("prioritizeIslandDuringPiP") private var prioritizeIslandDuringPiP = true
 
     var body: some View {
         TabView {
@@ -87,6 +88,9 @@ struct RootView: View {
             } else {
                 monitor.pause()
             }
+        }
+        .onChange(of: pictureInPicture.isActive && prioritizeIslandDuringPiP, initial: true) { _, active in
+            monitor.setPiPPriority(active)
         }
         .task(id: pictureInPicture.isActive) {
             // Background sampling starts before AVKit confirms presentation.

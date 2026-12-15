@@ -63,6 +63,7 @@ public enum TestSystem {
 }
 
 public final class Activity<A: ActivityAttributes>: @unchecked Sendable {
+    public let attributes: A
     public let id = UUID().uuidString
     private let lock = NSLock()
     private var state: ActivityState
@@ -77,7 +78,8 @@ public final class Activity<A: ActivityAttributes>: @unchecked Sendable {
         continuation.yield(newState)
     }
 
-    private init(content: ActivityContent<A.ContentState>, state: ActivityState) {
+    private init(attributes: A, content: ActivityContent<A.ContentState>, state: ActivityState) {
+        self.attributes = attributes
         self.payload = content
         self.state = state
         let stream = AsyncStream<ActivityState>.makeStream()
@@ -91,7 +93,7 @@ public final class Activity<A: ActivityAttributes>: @unchecked Sendable {
     public static func request(attributes: A, content: ActivityContent<A.ContentState>,
                                pushType: String?) throws -> Activity<A> {
         Store.shared.lock.withLock {
-            let activity = Activity(content: content, state: Store.shared.pending ? .pending : .active)
+            let activity = Activity(attributes: attributes, content: content, state: Store.shared.pending ? .pending : .active)
             Store.shared.activities[activity.id] = activity
             Store.shared.requests += 1
             return activity
