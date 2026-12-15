@@ -28,6 +28,23 @@ nonisolated enum PictureInPictureReconciliationPolicy {
     }
 }
 
+/// The hidden video-call surface has no media to play. Only the sample-buffer
+/// monitor and the bounded compatibility retry need a playback session.
+nonisolated enum PiPStartRoute: String {
+    case windowOnly, playback, playbackFallback
+
+    static func initial(hiddenCarrier: Bool) -> Self {
+        hiddenCarrier ? .windowOnly : .playback
+    }
+
+    func initialHiddenSize(autoHide: Bool, restoring: Bool, wasHidden: Bool) -> Bool {
+        self == .windowOnly && (restoring ? wasHidden : autoHide)
+    }
+
+    var needsAudioActivation: Bool { self != .windowOnly }
+    var readinessTimeout: Duration { self == .windowOnly ? .milliseconds(1500) : .seconds(4) }
+}
+
 /// One foreground retry per explicit start. The clock continues while iOS
 /// suspends the app, unlike a loop counting completed sleeps.
 nonisolated struct PictureInPictureStartRecovery {

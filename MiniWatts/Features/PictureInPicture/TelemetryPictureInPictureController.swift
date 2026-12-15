@@ -188,6 +188,7 @@ final class TelemetryPictureInPictureController: NSObject {
             + "systemActive=\(pictureInPictureController?.isPictureInPictureActive.description ?? "none") "
             + "systemSuspended=\(pictureInPictureController?.isPictureInPictureSuspended.description ?? "none") "
             + "sourceReady=\(sourceIsReady) foregroundRetry=\(startRecovery.retryPending) "
+            + "route=\(startRoute.rawValue) playbackByApp=\(ownsPlaybackSession) "
             + "activityRepair=\(activityRecoveryResume != nil) resumePending=\(resumeAfterActivityRecoveryPending) "
             + "power=\(showPower) temperatures=\(showTemperatures) "
             + "layout=\(layout.rawValue) component=\(temperatureSelection.rawValue) "
@@ -209,6 +210,8 @@ final class TelemetryPictureInPictureController: NSObject {
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var startAttempt = 0
     @ObservationIgnored private var startRecovery = PictureInPictureStartRecovery()
+    @ObservationIgnored private var startRoute = PiPStartRoute.windowOnly
+    @ObservationIgnored private var ownsPlaybackSession = false
     /// AVKit occasionally omits `didStop` after an interrupted system session.
     /// Bound the stop just like the start so a stale controller cannot make every
     /// later tap a no-op until the process is killed.
@@ -369,10 +372,9 @@ final class TelemetryPictureInPictureController: NSObject {
         }
         errorMessage = nil
 
+        startRoute = .initial(hiddenCarrier: contentMode == .hiddenCarrier)
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
+            try prepareAudioForStart()
         } catch {
             let failure = error as NSError
             recordState("audio error domain=\(failure.domain) code=\(failure.code)")
@@ -380,14 +382,17 @@ final class TelemetryPictureInPictureController: NSObject {
             return
         }
 
-        // Do not reuse the controller made during SwiftUI layout, before the
-        // session was activated. Keep the host mounted and rebuild its surface.
+        // Keep the presenting source at its normal size during the transition.
+        // Only the AVKit content controller gets the initial 0.1 pt request.
         sourceView?.layoutIfNeeded()
         isStarting = true
-        if contentMode == .hiddenCarrier {
-            applyVideoCallGeometry(hidden: false)
-        }
         rebuildRenderingPipeline(recreateVideoCallCarrier: true)
+        if startRoute.initialHiddenSize(autoHide: automaticallyHideOnStart,
+                                        restoring: resumeAfterActivityRecoveryPending,
+                                        wasHidden: hideAfterRecoveryStart) {
+            videoCallContentController?.preferredContentSize = Self.hiddenVideoCallSize
+            recordState("window-only start: requested 0.1 pt before presentation")
+        }
         renderLatest()
         ensurePictureInPictureController()
 
@@ -665,7 +670,7 @@ final class TelemetryPictureInPictureController: NSObject {
         }
         // AVKit needs a committed, displayed source before PiP becomes possible.
         // KVO usually updates immediately; this bounded poll covers late delivery.
-        let readyDeadline = ContinuousClock.now.advanced(by: .seconds(4))
+        let readyDeadline = ContinuousClock.now.advanced(by: startRoute.readinessTimeout)
         while ContinuousClock.now < readyDeadline {
             guard isCurrentStartAttempt(attempt) else { return }
             refreshPossibleState()
@@ -737,8 +742,11 @@ final class TelemetryPictureInPictureController: NSObject {
         let previous = pictureInPictureController
         discardPictureInPictureController()
         previous?.stopPictureInPicture()
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+        deactivateAudioSession()
+        if startRoute == .windowOnly {
+            startRoute = .playbackFallback
+            recordState("window-only start unavailable; trying playback compatibility once")
+        }
         rebuildRenderingPipeline(recreateVideoCallCarrier: true)
         if contentMode == .liveReadings {
             renderLatest()
@@ -753,8 +761,7 @@ final class TelemetryPictureInPictureController: NSObject {
             return
         }
         do {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
+            try prepareAudioForStart()
         } catch {
             let failure = error as NSError
             recordState("audio retry error domain=\(failure.domain) code=\(failure.code) appState=\(UIApplication.shared.applicationState)")
@@ -780,7 +787,13 @@ final class TelemetryPictureInPictureController: NSObject {
         let preservingRecovery = resumeAfterActivityRecoveryPending
         restoreHiddenAfterRecoveryStart()
         startBackgroundPulseDriver()
-        scheduleAutomaticHideAfterStart(preservingRecovery: preservingRecovery)
+        if startRoute == .windowOnly && !preservingRecovery {
+            // Reconcile the source with the request only after AVKit confirms
+            // startup. A toggle changed mid-transition wins over the initial size.
+            applyVideoCallGeometry(hidden: automaticallyHideOnStart)
+        } else {
+            scheduleAutomaticHideAfterStart(preservingRecovery: preservingRecovery)
+        }
     }
 
     private func failStartAttempt(_ attempt: Int, message: LocalizedStringResource) {
@@ -899,11 +912,36 @@ final class TelemetryPictureInPictureController: NSObject {
         errorMessage = "Picture in Picture was reset after iOS did not finish stopping it. You can start it again now."
     }
 
+    private func prepareAudioForStart() throws {
+        guard startRoute.needsAudioActivation else {
+            deactivateAudioSession()
+            // Deactivation alone leaves the old category in place after using
+            // the live meter. Discard that playback configuration on mode switch.
+            let session = AVAudioSession.sharedInstance()
+            if !ownsPlaybackSession, session.category == .playback {
+                do {
+                    try session.setCategory(.ambient, mode: .default)
+                } catch {
+                    recordState("audio category reset failed code=\((error as NSError).code)")
+                }
+            }
+            recordState("window-only PiP, category=\(session.category.rawValue) playbackByApp=\(ownsPlaybackSession)")
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try session.setActive(true)
+        ownsPlaybackSession = true
+    }
+
     private func deactivateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(
-            false,
-            options: [.notifyOthersOnDeactivation]
-        )
+        guard ownsPlaybackSession else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            ownsPlaybackSession = false
+        } catch {
+            recordState("playback release error code=\((error as NSError).code)")
+        }
     }
 
     /// The 0.1 pt path follows the public VideoCall PiP sizing mechanism used by
@@ -1449,6 +1487,16 @@ extension TelemetryPictureInPictureController: AVPictureInPictureControllerDeleg
         recordState("AVKit start failure domain=\(failure.domain) code=\(failure.code)")
         if isStopping {
             completeStopAttempt()
+        } else if isStarting, startRoute == .windowOnly,
+                  UIApplication.shared.applicationState == .active {
+            // An explicit AVKit rejection can arrive synchronously from start().
+            // Retire that attempt before scheduling the single fallback.
+            invalidateStartAttempt()
+            discardPictureInPictureController()
+            let attempt = startAttempt
+            startTask = Task { @MainActor [weak self] in
+                await self?.repairAndRetryStart(attempt: attempt, repairsRemaining: 0)
+            }
         } else if isStarting {
             failStartAttempt(startAttempt, message: "Picture in Picture could not start.")
         } else {

@@ -7,6 +7,23 @@ import Foundation
 
     static func main() {
         typealias Policy = PictureInPictureReconciliationPolicy
+        let hidden = PiPStartRoute.initial(hiddenCarrier: true)
+        let readings = PiPStartRoute.initial(hiddenCarrier: false)
+        check(!hidden.needsAudioActivation && readings.needsAudioActivation,
+              "Hidden PiP must leave playback alone, visible readings retain playback")
+        check(hidden.initialHiddenSize(autoHide: true, restoring: false, wasHidden: false),
+              "Auto-hide should request the small window before presentation")
+        check(!hidden.initialHiddenSize(autoHide: false, restoring: false, wasHidden: true),
+              "A new manual start inherited a previous hidden window")
+        check(!hidden.initialHiddenSize(autoHide: true, restoring: true, wasHidden: false) &&
+              hidden.initialHiddenSize(autoHide: false, restoring: true, wasHidden: true),
+              "Recovery must preserve the actual window state")
+        check(PiPStartRoute.playbackFallback.needsAudioActivation &&
+              !PiPStartRoute.playbackFallback.initialHiddenSize(autoHide: true, restoring: false, wasHidden: false) &&
+              !readings.initialHiddenSize(autoHide: true, restoring: false, wasHidden: false),
+              "A playback start must use normal geometry")
+        check(hidden.readinessTimeout < PiPStartRoute.playbackFallback.readinessTimeout,
+              "An unavailable window-only route must relinquish startup promptly")
         let start = ContinuousClock.now
         var recovery = PictureInPictureStartRecovery()
         recovery.begin(at: start)
