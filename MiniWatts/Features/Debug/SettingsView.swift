@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(BatteryArchive.self) private var archive
     @Environment(PowerMonitor.self) private var monitor
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -118,6 +119,17 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     EmptyNote(text: "IOKit reported a design capacity of \(designCapacity) mAh on this system, so that value is being used instead.",
                               systemImage: "checkmark.circle")
+                } else if let (day, wh) = archive.energyEstimate(for: monitor.deviceModelIdentifier) {
+                    HStack {
+                        Text("Estimate from \(day) at 3.87 V: \(wh.formatted()) Wh")
+                            .foregroundStyle(Color.mwMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if abs(monitor.configuredBatteryWattHours - wh) > 0.005 {
+                            Button("Use") { saveBatteryEnergy(wh) }
+                        }
+                    }
+                    .font(.caption)
                 }
             }
         }
@@ -196,6 +208,13 @@ struct SettingsView: View {
                 DetailRow(label: "Cycle count", value: monitor.snapshot.cycleCount.map(String.init))
                 DetailRow(label: "Battery health",
                           value: monitor.snapshot.healthPercent.map { String(format: "%.0f%%", $0) })
+                if let day = archive.days.first {
+                    DetailRow(label: "Latest battery log", value: day.id)
+                    DetailRow(label: "Cycles in log", value: day.cycles?.formatted())
+                    DetailRow(label: "Maximum capacity in log", value: day.maximumPercent.map { "\($0.formatted())%" })
+                } else {
+                    EmptyNote(text: "Import Analytics files under History → Battery archive to see cycle count and capacity when available.")
+                }
             }
         }
     }

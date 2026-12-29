@@ -189,9 +189,9 @@ import Foundation
         ]
         let profiles = PowerSnapshot(adapterDetails: ["UsbHvcMenu": menu, "UsbHvcHvcIndex": 2])
         check(profiles.adapterProfiles.map(\.index) == [5, 1], "Invalid profile survived or valid order changed")
-        check(profiles.negotiatedProfile == nil, "An invalid selected profile returned through fallback")
+        check(profiles.negotiatedContract == nil, "An invalid selected profile returned through fallback")
         let sentinel = PowerSnapshot(adapterDetails: ["Voltage": 65_535, "Current": 65_535])
-        check(sentinel.negotiatedProfile == nil && sentinel.adapterCeilingWatts == nil
+        check(sentinel.negotiatedContract == nil && sentinel.adapterCeilingWatts == nil
               && sentinel.adapterRatedWatts == nil, "Invalid dimensions became a 4,295 W rating")
         let valid = PowerSnapshot(adapterDetails: ["Voltage": 9_000, "Current": 3_000])
         near(valid.adapterRatedWatts, 27, "A valid negotiated fallback disappeared")

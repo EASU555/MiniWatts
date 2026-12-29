@@ -17,6 +17,21 @@ struct SessionsView: View {
 
     var body: some View {
         PageScaffold("History", glow: .mwBattery, toolbar: AnyView(toolbar)) {
+            NavigationLink {
+                BatteryArchiveView()
+            } label: {
+                Panel("Battery archive", systemImage: "battery.100") {
+                    HStack {
+                        Text("Capacity, cycles and cell resistance from Analytics logs")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.mwMuted)
+                            .multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Color.mwMuted)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
             switch monitor.historyStorageState {
             case .loading:
                 Panel("Loading history", systemImage: "clock.arrow.circlepath") {

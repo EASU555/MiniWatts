@@ -83,6 +83,12 @@ jobs:
       - name: Test persistent temperature curves and chart reduction
         run: bash ./scripts/test-temperature-history.sh
 
+      - name: Test local Analytics imports, archive integrity and daily samples
+        run: bash ./scripts/test-battery-archive.sh
+
+      - name: Test adjustable PD profiles and negotiated limits
+        run: bash ./scripts/test-pd-profiles.sh
+
       - name: Test upstream sensor interpretation on personal models
         run: bash ./scripts/test-sensor-interpretation.sh
 
