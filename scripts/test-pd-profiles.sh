@@ -14,5 +14,6 @@ swiftc -swift-version 6 -parse-as-library \
   MiniWatts/Core/Model/PowerSnapshot.swift \
   MiniWatts/Core/Model/EnergyAccumulator.swift \
   MiniWatts/Core/Widgets/ChargeReading.swift \
+  MiniWatts/Core/Model/ChargerComparison.swift \
   Tests/PDProfileTests.swift -o "$test_build/pd-tests"
 "$test_build/pd-tests"

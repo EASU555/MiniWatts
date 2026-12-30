@@ -42,14 +42,20 @@ nonisolated struct BatteryDay: Identifiable, Codable, Equatable, Sendable {
         return result
     }
 
+    static func accepts(_ value: Double, for key: String) -> Bool {
+        guard ranges[key]?.contains(value) == true else { return false }
+        return (key.contains("Temperature") && key != "TemperatureSamples")
+            || key == "MaximumCapacityPercent" || value.rounded() == value
+    }
+
     /// What is left of a saved day once anything this build does not accept is dropped,
     /// or nil when nothing is. One field whose range has since been narrowed, or that
     /// is no longer read, must not cost the rest of the archive.
     func validated(as key: String) -> Self? {
         guard id == key, Self.date(id) != nil else { return nil }
         var result = self
-        result.values = values.filter { Self.ranges[$0.key]?.contains($0.value) == true }
-        result.times = times.filter { result.values[$0.key] != nil }
+        result.values = values.filter { Self.accepts($0.value, for: $0.key) }
+        result.times = times.filter { result.values[$0.key] != nil && (0..<172_800).contains($0.value) }
         return result.values.isEmpty ? nil : result
     }
 

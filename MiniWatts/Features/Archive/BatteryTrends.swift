@@ -10,20 +10,42 @@ struct BatteryTrends: View {
     @State private var cursor: Date?
 
     private enum MetricKind {
-        case capacity, level, cycles, resistance
+        case capacity, maximum, level, cycles, resistance
 
         var title: LocalizedStringResource {
             switch self {
             case .capacity: "Full charge (mAh)"
+            case .maximum: "Maximum capacity (%)"
             case .level: "Daily battery range (%)"
             case .cycles: "Cycle count"
             case .resistance: "Weighted Ra (mΩ)"
             }
         }
 
+        func reading(_ point: Point) -> String {
+            if let high = point.high { return point.low.formatted() + "% – " + high.formatted() + "%" }
+            switch self {
+            case .capacity: return point.low.formatted() + " mAh"
+            case .maximum: return point.low.formatted() + "%"
+            case .resistance: return point.low.formatted() + " mΩ"
+            case .cycles, .level: return point.low.formatted()
+            }
+        }
+
+        func change(_ delta: Double) -> String {
+            let signed = delta.formatted(.number.precision(.fractionLength(0...2)).sign(strategy: .always()))
+            switch self {
+            case .capacity: return signed + " mAh"
+            case .maximum: return signed + " " + String(localized: "percentage points")
+            case .resistance: return signed + " mΩ"
+            case .cycles, .level: return signed
+            }
+        }
+
         func value(_ day: BatteryDay) -> Double? {
             switch self {
             case .capacity: day.capacity
+            case .maximum: day.maximumPercent
             case .level: day.levelRange?.lowerBound
             case .cycles: day.values["CycleCount"]
             case .resistance: day.resistance
@@ -44,19 +66,19 @@ struct BatteryTrends: View {
         let cutoff = period == 0 ? nil : calendar.date(byAdding: .day, value: 1 - period, to: days.first?.date ?? selected.date)
         var result: [Point] = []
         var series = 0
-        for day in days.reversed() {
-            guard let value = metric.value(day) else { continue }
+        for day in days {
             let date = day.date
-            if let cutoff, date < cutoff { continue }
+            if let cutoff, date < cutoff { break }
+            guard let value = metric.value(day) else { continue }
             if let previous = result.last,
-               calendar.dateComponents([.day], from: previous.date, to: date).day != 1 {
+               calendar.dateComponents([.day], from: date, to: previous.date).day != 1 {
                 series += 1
             }
             result.append(Point(date: date, id: day.id, low: value,
                                 high: metric == .level ? day.levelRange?.upperBound : nil,
                                 series: series))
         }
-        return result
+        return Array(result.reversed())
     }
 
     /// Days between labels, for about four across whatever range is shown.
@@ -70,6 +92,7 @@ struct BatteryTrends: View {
         Panel("Trends", systemImage: "chart.xyaxis.line") {
             Picker("Trend", selection: $metric) {
                 Text(MetricKind.capacity.title).tag(MetricKind.capacity)
+                Text(MetricKind.maximum.title).tag(MetricKind.maximum)
                 Text(MetricKind.level.title).tag(MetricKind.level)
                 Text(MetricKind.cycles.title).tag(MetricKind.cycles)
                 Text(MetricKind.resistance.title).tag(MetricKind.resistance)
@@ -82,9 +105,24 @@ struct BatteryTrends: View {
                 Text("All").tag(0)
             }
             .pickerStyle(.segmented)
+            .onChange(of: metric) { _, _ in cursor = nil }
+            .onChange(of: period) { _, _ in cursor = nil }
             if let first = data.first, let last = data.last, data.count >= 2 {
                 let label = String(localized: metric.title)
                 let tint = metric == .resistance ? Color.mwAccent : .mwBattery
+                if let focus = data.first(where: { $0.id == selected.id }) {
+                    HStack {
+                        Text(verbatim: focus.id)
+                        Spacer()
+                        Text(verbatim: metric.reading(focus))
+                            .foregroundStyle(tint)
+                    }
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Text("The selected date has no reading in this range.")
+                        .font(.footnote).foregroundStyle(Color.mwMuted)
+                }
                 Chart(data) { point in
                     // A bar's `.ratio` width is a share of its bin. Without a unit a date
                     // has no bin, and every bar came out zero points wide. The lines use it
@@ -131,7 +169,7 @@ struct BatteryTrends: View {
                     Text(first.date, format: .dateTime.month().day())
                     Spacer()
                     if metric != .level {
-                        Text((last.low - first.low).formatted(.number.sign(strategy: .always())))
+                        Text(verbatim: metric.change(last.low - first.low))
                             .monospacedDigit()
                     }
                     Spacer()

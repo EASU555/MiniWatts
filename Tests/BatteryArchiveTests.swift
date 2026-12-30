@@ -74,6 +74,24 @@ struct BatteryArchiveTests {
         let trimmed = try await BatteryArchiveStore(url: file, model: "unknown").load()
         precondition(trimmed.days.map(\.values) == [["CycleCount": 7]] && !trimmed.replacedUnreadable)
 
+        // One malformed day alongside a valid one. Back up the original before
+        // repair, then load the repaired file again without another warning.
+        let mixed = directory.appending(path: "mixed.json")
+        let original = Data(#"{"2026-01-01":{"id":"2026-01-01","values":{"CycleCount":7,"DailyMinSoc":3.5},"times":{"CycleCount":999999}},"2026-01-02":{"id":"2026-01-02","values":"bad"}} "#.utf8)
+        try original.write(to: mixed)
+        let repaired = try await BatteryArchiveStore(url: mixed, model: "unknown").load()
+        precondition(repaired.replacedUnreadable && repaired.days.map(\.id) == ["2026-01-01"])
+        precondition(repaired.days[0].values == ["CycleCount": 7])
+        let newer = BatteryDay(id: "2026-01-01", time: 1, values: ["CycleCount": 8])
+        precondition(repaired.days[0].merging(newer).cycles == 8)
+        let copies = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("mixed.corrupt-") }
+        precondition(copies.count == 1)
+        let bytes = try Data(contentsOf: copies[0])
+        precondition(bytes == original)
+        let restored = try await BatteryArchiveStore(url: mixed, model: "unknown").load()
+        precondition(!restored.replacedUnreadable && restored.days == repaired.days)
+
         // Not readable is not the same as damaged: leave it where it is.
         let blocked = directory.appending(path: "blocked.json")
         try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
@@ -97,6 +115,17 @@ struct BatteryArchiveTests {
         ]
         """.utf8), filename: "renamed", model: "unknown")
         precondition(memory.id == "2025-01-01" && memory.maximumPercent == 91.5)
+
+        // Some exports include a byte order mark and put the metadata after other events.
+        let delayed = Data(("\u{FEFF}" + #"{"timestamp":"2026-02-02 08:00:00"}"# + "\n"
+            + String(repeating: "{}\n", count: 12)
+            + #"{"startTimestamp":"2026-02-01T00:00:00Z"}"# + "\n"
+            + #"{"message":{"last_value_CycleCount":9,"last_value_TemperatureSamples":12.5}}"#).utf8)
+        let delayedDay = try AnalyticsLog.parse(delayed, filename: "renamed", model: "unknown")
+        precondition(delayedDay.id == "2026-02-01" && delayedDay.values == ["CycleCount": 9])
+        let arrayWithBOM = Data(("\u{FEFF}" + #"[{"timestamp":"2026-02-01","CycleCount":9}]"#).utf8)
+        let exported = try AnalyticsLog.parse(arrayWithBOM, filename: "renamed", model: "unknown")
+        precondition(exported.id == "2026-02-01" && exported.cycles == 9)
 
         // The day a report covers, not the day its file was written.
         func report(_ written: String, start: String, _ fields: String) throws -> BatteryDay {

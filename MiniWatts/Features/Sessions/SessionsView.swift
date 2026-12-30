@@ -404,7 +404,7 @@ struct SessionDetailView: View {
                 DetailRow(label: "Started", value: Formatting.timestamp(session.start))
                 DetailRow(label: "Ended", value: session.end.map(Formatting.timestamp))
                 DetailRow(label: "Adapter", value: session.adapterName)
-                DetailRow(label: "Rated", value: session.adapterRatedWatts.map { String(format: "%.0f W", $0) })
+                DetailRow(label: "Rating or negotiated limit", value: session.adapterRatedWatts.map { String(format: "%.0f W", $0) })
                 DetailRow(
                     label: "Peak from charger",
                     value: session.totals.inputIntegratedSeconds > 0

@@ -48,7 +48,7 @@ actor BatteryArchiveStore {
     struct Snapshot: Sendable {
         let revision: Int
         let days: [BatteryDay]
-        /// True once, after an archive that could not be decoded was moved aside.
+        /// True once when a damaged archive has been backed up.
         var replacedUnreadable = false
     }
 
@@ -63,6 +63,15 @@ actor BatteryArchiveStore {
         self.model = model
     }
 
+    // Decode entries independently. A single malformed day must not hide valid history.
+    private nonisolated struct Entry: Decodable {
+        let day: BatteryDay?
+
+        init(from decoder: Decoder) throws {
+            day = try? BatteryDay(from: decoder)
+        }
+    }
+
     private func records() throws -> [String: BatteryDay] {
         if let cached { return cached }
         let data: Data
@@ -73,12 +82,27 @@ actor BatteryArchiveStore {
         }
         // Only a file that was read and cannot be decoded is set aside. One that could
         // not be read at all may be fine a moment later, so that error is passed on.
-        guard let saved = try? JSONDecoder().decode([String: BatteryDay].self, from: data) else {
+        guard let saved = try? JSONDecoder().decode([String: Entry].self, from: data) else {
             try setAside()
             return [:]
         }
         var records: [String: BatteryDay] = [:]
-        for (key, day) in saved { records[key] = day.validated(as: key) }
+        var damaged = false
+        for (key, entry) in saved {
+            guard let day = entry.day, day.id == key, BatteryDay.date(key) != nil else {
+                damaged = true
+                continue
+            }
+            records[key] = day.validated(as: key)
+        }
+        if damaged {
+            // Keep the entire original before repairing. If either write fails,
+            // the file at url is still readable and unchanged.
+            try Task.checkCancellation()
+            try data.write(to: backupURL, options: .withoutOverwriting)
+            try JSONEncoder().encode(records).write(to: url, options: .atomic)
+            replacedUnreadable = true
+        }
         cached = records
         return records
     }
@@ -88,10 +112,12 @@ actor BatteryArchiveStore {
     /// clear it from the app. If the move fails the error is thrown, so that nothing
     /// is ever written over the original.
     private func setAside() throws {
-        let stamp = Int(Date.now.timeIntervalSince1970)
-        let backup = url.deletingPathExtension().appendingPathExtension("corrupt-\(stamp).json")
-        try FileManager.default.moveItem(at: url, to: backup)
+        try FileManager.default.moveItem(at: url, to: backupURL)
         replacedUnreadable = true
+    }
+
+    private var backupURL: URL {
+        url.deletingPathExtension().appendingPathExtension("corrupt-\(UUID().uuidString).json")
     }
 
     func load() throws -> Snapshot {

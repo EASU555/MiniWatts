@@ -23,11 +23,13 @@ nonisolated enum AnalyticsLog {
 
     static func parse(_ data: Data, filename: String, model: String) throws -> BatteryDay {
         guard data.count <= byteLimit else { throw Failure.tooLarge }
+        let data = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data
         var report = Report()
         // Analytics is newline-delimited JSON, including a separate file header.
         // Skip unrelated lines before decoding, but keep looking after a match.
         let fieldMarker = Data("last_value_".utf8)
         let batteryMarker = Data("Battery".utf8)
+        let metadataMarker = Data("startTimestamp".utf8)
         var start = data.startIndex
         var line = 0
         // In an array the final object may itself be a valid standalone line.
@@ -39,7 +41,8 @@ nonisolated enum AnalyticsLog {
             let range = start..<end
             if !range.isEmpty, range.count <= 4 * 1024 * 1024,
                line < 8 || data.range(of: fieldMarker, in: range) != nil
-                || data.range(of: batteryMarker, in: range) != nil {
+                || data.range(of: batteryMarker, in: range) != nil
+                || (report.start == nil && data.range(of: metadataMarker, in: range) != nil) {
                 try autoreleasepool {
                     if let record = try? JSONSerialization.jsonObject(with: data[range]) as? [String: Any] {
                         try report.collect(record, model: model)
@@ -131,9 +134,7 @@ nonisolated enum AnalyticsLog {
             for (field, raw) in message {
                 let prefixed = field.hasPrefix(prefix)
                 let key = prefixed ? String(field.dropFirst(prefix.count)) : field
-                guard let bounds = BatteryDay.ranges[key],
-                      let value = Self.numeric(raw, field: key), bounds.contains(value),
-                      key.contains("Temperature") || key == "MaximumCapacityPercent" || value.rounded() == value
+                guard let value = Self.numeric(raw, field: key), BatteryDay.accepts(value, for: key)
                 else { continue }
                 if prefixed || readings[key] == nil { readings[key] = value }
             }

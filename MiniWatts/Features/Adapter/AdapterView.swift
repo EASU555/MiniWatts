@@ -3,6 +3,8 @@ import SwiftUI
 struct AdapterView: View {
     @Environment(PowerMonitor.self) private var monitor
 
+    @State private var comparison: ChargerComparison?
+
     private var snapshot: PowerSnapshot { monitor.snapshot }
 
     var body: some View {
@@ -26,6 +28,7 @@ struct AdapterView: View {
                 railsPanel
             }
         }
+        .sheet(item: $comparison) { ChargerComparisonView(sample: $0) }
     }
 
     // MARK: Headline
@@ -34,23 +37,18 @@ struct AdapterView: View {
         Panel("Draw vs rating", systemImage: "gauge.with.dots.needle.67percent",
               trailing: snapshot.adapterSource.map { Text(verbatim: $0) }) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(snapshot.inputWatts.map(Formatting.watts) ?? "—")
-                        .mwReadout(size: snapshot.inputWatts == nil ? 30 : 44)
-                        .foregroundStyle(snapshot.inputWatts == nil ? Color.mwMuted.opacity(0.55) : Color.mwAccent)
-                    Text(verbatim: "W")
-                        .font(.system(size: 18, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.mwMuted)
-                    Text("of")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.mwMuted)
-                        .padding(.horizontal, 2)
-                    Text(snapshot.adapterRatedWatts.map { String(format: "%.0f", $0) } ?? "—")
-                        .mwReadout(size: 26)
-                    Text("W rated")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.mwMuted)
+                Metric(caption: "Input measured by phone",
+                       value: snapshot.inputWatts.map(Formatting.watts) ?? "—",
+                       unit: "W", tint: .mwAccent, size: 40)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)],
+                          alignment: .leading, spacing: 12) {
+                    Metric(caption: "Negotiated limit",
+                           value: snapshot.adapterCeilingWatts.map(Formatting.watts) ?? "—", unit: "W", size: 21)
+                    Metric(caption: "Reported rating",
+                           value: snapshot.reportedAdapterWatts.map(Formatting.watts) ?? "—", unit: "W", size: 21)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
                 if !monitor.mayReadHalfInput, let utilisation = snapshot.adapterUtilisation {
                     BarRow(title: Text("Adapter utilisation"),
@@ -59,7 +57,7 @@ struct AdapterView: View {
                            tint: utilisation > 0.75 ? .mwBattery : .mwLoss)
                 }
 
-                Text("The negotiated rating is a ceiling, not the charger's live display or a wall-meter measurement.")
+                Text("The negotiated limit is the agreed voltage × current limit. A dash means the value is unavailable.")
                     .font(.caption2)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -78,6 +76,15 @@ struct AdapterView: View {
                     EmptyNote(text: "The port voltage is below the fixed contract at low current. Check the charger and cable.", systemImage: "cable.connector")
                 }
                 HighPowerCaution()
+                if !snapshot.adapterIsWireless {
+                    Button {
+                        comparison = ChargerComparison(monitor.snapshot, model: monitor.deviceModelIdentifier)
+                    } label: {
+                        Label("Freeze and compare", systemImage: "pause.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 if snapshot.inputWatts != nil {
                     Text("Live input power uses the phone's Charger VQ0u and IQ0u sensors, not the charger's display. Their meaning on a new device model must be checked against raw readings before correcting the number.")
                         .font(.caption2)
@@ -130,7 +137,7 @@ struct AdapterView: View {
     private var protocolName: String? {
         guard let usesPowerDelivery = snapshot.usesPowerDelivery else { return nil }
         guard usesPowerDelivery else { return String(localized: "USB without PD") }
-        if snapshot.isOnUnreportedProfile { return String(localized: "USB-PD, adjustable") }
+        if snapshot.isOnUnreportedProfile { return String(localized: "USB-PD, profile unknown") }
         switch snapshot.activeProfile?.kind {
         case .fixed: return String(localized: "USB-PD, fixed voltage")
         case .sprAVS: return String(localized: "USB-PD, adjustable (SPR AVS)")

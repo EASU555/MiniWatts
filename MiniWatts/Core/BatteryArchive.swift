@@ -89,7 +89,7 @@ final class BatteryArchive {
         days = result.days
         revision = result.revision
         errorMessage = result.replacedUnreadable
-            ? String(localized: "The battery archive could not be read, so a new one was started. The old file was kept as a backup.")
+            ? String(localized: "Some battery records could not be read. All readable dates were kept and the original archive was backed up.")
             : nil
     }
 }

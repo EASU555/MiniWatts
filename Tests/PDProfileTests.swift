@@ -93,6 +93,39 @@ struct PDProfileTests {
         s = snapshot(upTo15 + [(20000, 3000)], active: 4, volts: 15000, amps: 3000, watts: 60)
         expect(s.activeProfile?.kind, .fixed)
 
+        // A missing rating should never create an apparent utilisation percentage.
+        let limits = PowerSnapshot(adapterDetails: ["Voltage": 65535, "AdapterVoltage": 9000, "Current": 3000, "Watts": 65535])
+        expect(limits.adapterCeilingWatts, 27)
+        expect(limits.reportedAdapterWatts, nil)
+        let unrated = snapshot(upTo15, active: 3, volts: 15000, amps: 3000, watts: 0, port: (14.9, 1))
+        expect(unrated.adapterCeilingWatts, 45)
+        expect(unrated.adapterUtilisation, nil)
+        let rated = snapshot(upTo15, active: 3, volts: 15000, amps: 3000, watts: 60, port: (15, 1))
+        expect(rated.adapterCeilingWatts, 45)
+        expect(rated.reportedAdapterWatts, 60)
+        expect(rated.adapterUtilisation, 0.25)
+        let shifting = snapshot(upTo15, active: 1, volts: 15000, amps: 3000, watts: 45, port: (9, 1))
+        expect(shifting.isInputSagging, false)
+        let us = Locale(identifier: "en_US")
+        expect(ChargerComparison.parse(" 45.5 ", locale: us), 45.5)
+        expect(ChargerComparison.parse("45,5", locale: Locale(identifier: "de_DE")), 45.5)
+        expect(ChargerComparison.parse("0", locale: us), 0)
+        for invalid in ["1,250", "-1", "45 W", "NaN", "4.5.6", ""] {
+            expect(ChargerComparison.parse(invalid, locale: us), nil)
+        }
+        let phone = snapshot(upTo15, active: 3, volts: 15000, amps: 3000, watts: 45, port: (14, 1.5))
+        let capture = ChargerComparison(phone, model: "iPhone19,7")
+        expect(capture.caution, true)
+        expect(capture.input, 21)
+        expect(capture.difference(meter: 45), 24)
+        expect(capture.difference(meter: nil), nil)
+        expect(ChargerComparison(limits, model: "unknown").difference(meter: 45), nil)
+        let partial = PowerSnapshot(registry: ["ExternalConnected": true, "Voltage": 4000, "InstantAmperage": 5000],
+            sensors: [HIDSensors.Reading(name: "Charger VQ0u", kind: .voltage, value: 10, index: 0),
+                      HIDSensors.Reading(name: "Charger IQ0u", kind: .current, value: 1, index: 1)])
+        let incomplete = ChargerComparison(partial, model: "unknown")
+        expect(incomplete.partial, 10)
+        expect(incomplete.difference(meter: 45), nil)
         print("PD profile tests passed")
     }
 }

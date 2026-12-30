@@ -1,6 +1,206 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Freeze and compare": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定格对比"
+          }
+        }
+      }
+    },
+    "Power at cell": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电芯功率"
+          }
+        }
+      }
+    },
+    "Charger display": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充电头显示"
+          }
+        }
+      }
+    },
+    "Charger minus phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "差值（充电头 − 手机）"
+          }
+        }
+      }
+    },
+    "Sample time": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采样时间"
+          }
+        }
+      }
+    },
+    "Enter watts with up to two decimal places.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入瓦数，最多保留两位小数。"
+          }
+        }
+      }
+    },
+    "Enter the watts shown when you tapped Freeze. Sampling continues. The two displays may update at different times.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请填写点下「定格对比」那一刻充电头显示的瓦数。手机仍在采样，两边的刷新时间可能不同。"
+          }
+        }
+      }
+    },
+    "No complete input reading. A difference cannot be calculated.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有完整的输入功率读数，无法计算差值。"
+          }
+        }
+      }
+    },
+    "Share comparison": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享对比结果"
+          }
+        }
+      }
+    },
+    "Frozen sample": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定格读数"
+          }
+        }
+      }
+    },
+    "Input measured by phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机测得的输入功率"
+          }
+        }
+      }
+    },
+    "Negotiated limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "协商功率上限"
+          }
+        }
+      }
+    },
+    "Reported rating": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充电器报告的额定功率"
+          }
+        }
+      }
+    },
+    "The negotiated limit is the agreed voltage × current limit. A dash means the value is unavailable.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "协商功率上限由协商电压乘以电流上限得出。没有可靠读数时显示「—」。"
+          }
+        }
+      }
+    },
+    "USB-PD, profile unknown": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "USB-PD，档位类型未知"
+          }
+        }
+      }
+    },
+    "Rating or negotiated limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "额定功率或协商上限"
+          }
+        }
+      }
+    },
+    "Some battery records could not be read. All readable dates were kept and the original archive was backed up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分电池记录无法读取。已保留可读取的日期，并备份了原始档案。"
+          }
+        }
+      }
+    },
+    "Maximum capacity (%)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最大容量（%）"
+          }
+        }
+      }
+    },
+    "percentage points": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个百分点"
+          }
+        }
+      }
+    },
+    "The selected date has no reading in this range.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此范围内没有所选日期的这项读数。"
+          }
+        }
+      }
+    },
     "Adjustable · range not reported": {
       "localizations": {
         "zh-Hans": {

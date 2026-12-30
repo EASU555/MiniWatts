@@ -504,7 +504,9 @@ nonisolated struct PowerSnapshot {
     /// Millivolts the adapter reports. Wired chargers use `Voltage`; the wireless
     /// ones seen so far use `AdapterVoltage`.
     var adapterVoltageMillivolts: Int? {
-        int("Voltage", in: adapter) ?? int("AdapterVoltage", in: adapter)
+        if let value = int("Voltage", in: adapter), value > 0, value != 0xFFFF { return value }
+        guard let value = int("AdapterVoltage", in: adapter), value > 0, value != 0xFFFF else { return nil }
+        return value
     }
 
     var adapterCurrentMilliamps: Int? { int("Current", in: adapter) }
@@ -518,11 +520,14 @@ nonisolated struct PowerSnapshot {
     /// was drawing 3.9 W.
     var adapterCeilingWatts: Double? { negotiatedContract?.watts }
 
-    /// The adapter's nameplate rating: what it says it can deliver in total.
-    var adapterRatedWatts: Double? {
-        if let watts = int("Watts", in: adapter), watts > 0, watts != 0xFFFF { return Double(watts) }
-        return adapterCeilingWatts
+    /// Preserve the source. An agreed limit cannot establish the adapter's rating.
+    var reportedAdapterWatts: Double? {
+        guard let watts = int("Watts", in: adapter), watts > 0, watts != 0xFFFF else { return nil }
+        return Double(watts)
     }
+
+    /// Historical scale used by the dial and saved sessions.
+    var adapterRatedWatts: Double? { reportedAdapterWatts ?? adapterCeilingWatts }
 
     var adapterSource: String? {
         if let text = adapter?["Source"] as? String { return text }
@@ -669,12 +674,16 @@ nonisolated struct PowerSnapshot {
         guard activeProfile?.isAdjustable != true, partialInputWatts == nil,
               let drop = inputVoltageDropVolts, let contract = negotiatedContract,
               let current = usbInputCurrent, current > 0 else { return false }
+        // The selected index and agreed voltage may update on different ticks.
+        if let profile = activeProfile, profile.voltageMillivolts != contract.voltageMillivolts {
+            return false
+        }
         return drop / contract.volts >= 0.05 && current / contract.amps < 0.6
     }
 
     /// How much of the adapter's rating is actually being used, 0…1.
     var adapterUtilisation: Double? {
-        guard let inputWatts, let rated = adapterRatedWatts, rated > 0 else { return nil }
+        guard let inputWatts, let rated = reportedAdapterWatts, rated > 0 else { return nil }
         return min(inputWatts / rated, 1)
     }
 
