@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Rise · duration · pack energy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电量增幅 · 时长 · 电池能量"
+          }
+        }
+      }
+    },
+    "Mean power · level / cell / input": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均功率（电量推算 / 电芯 / 输入）"
+          }
+        }
+      }
+    },
+    "The level estimate exceeds the measured input. Check the charger display and battery energy setting.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按电量增幅推算的功率明显高于手机测得的输入功率。请核对充电头读数和电池能量设置。"
+          }
+        }
+      }
+    },
+    "Input samples are incomplete. Only the cell average is compared with the level estimate.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入采样不完整，仅对比电芯平均功率和电量推算值。"
+          }
+        }
+      }
+    },
+    "Charging cross-check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "充电功率交叉验证"
+          }
+        }
+      }
+    },
+    "Cross-check needs at least 90 seconds and a rise of three percentage points after the first level change. Keep sampling continuously.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在收集交叉验证数据。电量首次变化后，需连续采样至少 90 秒，且电量再上升至少 3 个百分点。"
+          }
+        }
+      }
+    },
     "Freeze and compare": {
       "localizations": {
         "zh-Hans": {

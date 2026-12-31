@@ -46,6 +46,12 @@ struct ChargerComparisonView: View {
                 lines.append(String(localized: "Charger minus phone") + "  " + watts(difference))
             }
         }
+        if let check = sample.check {
+            lines.append(String(localized: "Comparison ended") + "  " + check.endedAt.formatted(date: .numeric, time: .standard))
+            lines.append(String(localized: "Rise · duration · pack energy") + "  " + check.windowText)
+            lines.append(String(localized: "Mean power · level / cell / input") + "  " + check.averageText)
+            lines.append(check.summaryText)
+        }
         if sample.caution { lines.append(String(localized: "High-power reading may be incomplete")) }
         return lines.joined(separator: "\n")
     }
@@ -80,6 +86,13 @@ struct ChargerComparisonView: View {
                         Text("No complete input reading. A difference cannot be calculated.")
                     } else if sample.caution {
                         Text("High-power reading may be incomplete")
+                    }
+                }
+                if let check = sample.check {
+                    Section("Charging cross-check") {
+                        LabeledContent("Comparison ended", value: check.endedAt.formatted(date: .numeric, time: .standard))
+                        PowerCheckDetails(check: check)
+                        Text(check.summaryText).font(.footnote)
                     }
                 }
                 ShareLink(item: report) {

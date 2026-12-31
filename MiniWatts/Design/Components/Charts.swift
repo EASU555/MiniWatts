@@ -1,57 +1,16 @@
 import Charts
 import SwiftUI
 
-private struct DatedPowerPoint: Identifiable {
-    let date: Date
-    let watts: Double
-    let series: String
-    var id: Date { date }
-}
-
 /// Rolling three-minute view of adapter power against battery power. The area is
 /// what comes in; the line is what reaches the cell.
 struct LivePowerChart: View {
     let samples: [LiveSample]
     var height: CGFloat = 130
 
-    private var ceiling: Double {
-        ChartDomain.powerCeiling(samples, headroom: 1.25) {
-            ($0.inputWatts, $0.batteryWatts)
-        }
-    }
-
-    private var inputPoints: [DatedPowerPoint] {
-        segmentedPoints(prefix: "input", value: \.inputWatts)
-    }
-
-    private var batteryPoints: [DatedPowerPoint] {
-        segmentedPoints(prefix: "battery", value: \.batteryWatts)
-    }
-
-    private func segmentedPoints(
-        prefix: String,
-        value keyPath: KeyPath<LiveSample, Double?>
-    ) -> [DatedPowerPoint] {
-        var segment = 0
-        return samples.compactMap { sample in
-            guard let watts = sample[keyPath: keyPath], watts.isFinite else {
-                segment += 1
-                return nil
-            }
-            return DatedPowerPoint(
-                date: sample.date,
-                watts: watts,
-                series: "\(prefix)-\(segment)"
-            )
-        }
-    }
-
     var body: some View {
-        let input = inputPoints
-        let battery = batteryPoints
-        let yCeiling = ceiling
+        let series = LivePowerSeries(samples)
         Chart {
-            ForEach(input) { point in
+            ForEach(series.input) { point in
                 AreaMark(x: .value("Time", point.date),
                          y: .value("Watts", point.watts),
                          series: .value("Segment", point.series))
@@ -60,7 +19,7 @@ struct LivePowerChart: View {
                                                     endPoint: .bottom))
                     .interpolationMethod(.monotone)
             }
-            ForEach(input) { point in
+            ForEach(series.input) { point in
                 LineMark(x: .value("Time", point.date),
                          y: .value("Watts", point.watts),
                          series: .value("Segment", point.series))
@@ -68,7 +27,7 @@ struct LivePowerChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                     .interpolationMethod(.monotone)
             }
-            ForEach(battery) { point in
+            ForEach(series.battery) { point in
                 LineMark(x: .value("Time", point.date),
                          y: .value("Watts", point.watts),
                          series: .value("Segment", point.series))
@@ -77,7 +36,7 @@ struct LivePowerChart: View {
                     .interpolationMethod(.monotone)
             }
         }
-        .chartYScale(domain: 0...yCeiling)
+        .chartYScale(domain: 0...series.ceiling)
         .chartXAxis(.hidden)
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in

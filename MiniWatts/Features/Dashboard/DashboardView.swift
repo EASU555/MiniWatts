@@ -28,8 +28,8 @@ struct DashboardView: View {
             }
             forecastPanel
             breakdownPanel
-            livePanel
-            sessionPanel
+            DashboardLivePanel()
+            DashboardSessionPanel()
             if !monitor.sensorsAvailable { sensorNote }
             batteryDiagnosticsPanel
         }
@@ -325,9 +325,19 @@ struct DashboardView: View {
         return share >= 85 ? .mwBattery : (share >= 70 ? .mwLoss : .mwDanger)
     }
 
-    // MARK: Live
+    private var sensorNote: some View {
+        Panel("Sensors", systemImage: "sensor") {
+            EmptyNote(text: "No HID power sensors were found. On the simulator this is expected — IOKit reads the Mac's battery and the phone's PMU sensors do not exist. Run on the device for real numbers.",
+                      systemImage: "exclamationmark.triangle")
+        }
+    }
+}
 
-    private var livePanel: some View {
+/// Keep chart preparation and session formatting in the lazy rows that use them.
+private struct DashboardLivePanel: View {
+    @Environment(PowerMonitor.self) private var monitor
+
+    var body: some View {
         Panel("Last 3 minutes", systemImage: "waveform.path.ecg",
               trailing: Text("\(monitor.live.count) samples")) {
             VStack(alignment: .leading, spacing: 8) {
@@ -339,10 +349,12 @@ struct DashboardView: View {
             }
         }
     }
+}
 
-    // MARK: Session
+private struct DashboardSessionPanel: View {
+    @Environment(PowerMonitor.self) private var monitor
 
-    private var sessionPanel: some View {
+    var body: some View {
         Panel("This charge", systemImage: "sum",
               trailing: monitor.currentSession.map { Text(verbatim: Formatting.duration($0.duration)) } ?? Text("idle")) {
             if monitor.currentSession != nil {
@@ -373,13 +385,6 @@ struct DashboardView: View {
                 EmptyNote(text: "Plug in to start measuring. Energy is integrated from the live sensors while the app is open, and saved to History when you unplug.",
                           systemImage: "powerplug")
             }
-        }
-    }
-
-    private var sensorNote: some View {
-        Panel("Sensors", systemImage: "sensor") {
-            EmptyNote(text: "No HID power sensors were found. On the simulator this is expected — IOKit reads the Mac's battery and the phone's PMU sensors do not exist. Run on the device for real numbers.",
-                      systemImage: "exclamationmark.triangle")
         }
     }
 }

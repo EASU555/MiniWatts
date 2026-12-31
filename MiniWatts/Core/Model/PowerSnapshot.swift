@@ -171,6 +171,16 @@ nonisolated struct PowerSnapshot {
         self.registry = registry
         self.powerSource = powerSource
         self.adapterDetails = adapterDetails
+        let adapter = (registry["AdapterDetails"] as? [String: Any])
+            ?? (registry["AppleRawAdapterDetails"] as? [String: Any])
+            ?? adapterDetails
+        self.adapter = adapter
+        let menu = Self.parseMenu(adapter)
+        adapterMenuCount = menu.count
+        adapterProfiles = Self.classifyProfiles(menu)
+        adapterUnreportedProfileIndices = menu.compactMap {
+            $0.millivolts == 0xFFFF || $0.milliamps == 0xFFFF ? $0.index : nil
+        }
         self.sensors = sensors
         self.chargeStatus = chargeStatus
 
@@ -480,11 +490,12 @@ nonisolated struct PowerSnapshot {
 
     // MARK: - Adapter
 
-    var adapter: [String: Any]? {
-        (registry["AdapterDetails"] as? [String: Any])
-            ?? (registry["AppleRawAdapterDetails"] as? [String: Any])
-            ?? adapterDetails
-    }
+    // Immutable per sample. Reading the same profile from several panels must
+    // not re-bridge the raw dictionaries or sort the menu on each access.
+    let adapter: [String: Any]?
+    let adapterProfiles: [PDProfile]
+    private let adapterMenuCount: Int
+    private typealias MenuEntry = (index: Int, millivolts: Int, milliamps: Int)
 
     var adapterName: String? {
         (adapter?["Name"] as? String) ?? (adapter?["Description"] as? String)
@@ -539,7 +550,7 @@ nonisolated struct PowerSnapshot {
     var adapterPowerTier: Int? { int("AdapterPowerTier", in: adapter) }
 
     /// The adapter's PD menu in the charger's own order, unedited.
-    private var adapterMenu: [(index: Int, millivolts: Int, milliamps: Int)] {
+    private static func parseMenu(_ adapter: [String: Any]?) -> [MenuEntry] {
         guard let menu = adapter?["UsbHvcMenu"] as? [[String: Any]] else { return [] }
         return menu.enumerated().compactMap { offset, entry in
             guard let voltage = int("MaxVoltage", in: entry),
@@ -567,7 +578,7 @@ nonisolated struct PowerSnapshot {
     /// The voltage of the moment is deliberately not used. It would find nothing the
     /// order misses, and an index that changes one tick before the voltage would turn
     /// a fixed profile into an adjustable one for that tick.
-    var adapterProfiles: [PDProfile] {
+    private static func classifyProfiles(_ adapterMenu: [MenuEntry]) -> [PDProfile] {
         var highestFixed = 0
         var pastFixed = false
         var profiles: [PDProfile] = []
@@ -610,9 +621,7 @@ nonisolated struct PowerSnapshot {
     /// iPhone 18 Pro Max dumps in #16 came from a 45 W charger that listed its five
     /// fixed profiles and then two of these; USB PD always puts adjustable supplies
     /// after the fixed ones. Which kind each is, and its range, iOS does not say.
-    var adapterUnreportedProfileIndices: [Int] {
-        adapterMenu.filter { $0.millivolts == 0xFFFF || $0.milliamps == 0xFFFF }.map(\.index)
-    }
+    let adapterUnreportedProfileIndices: [Int]
 
     /// True when the phone's active profile is one of `adapterUnreportedProfileIndices`.
     ///
@@ -656,7 +665,7 @@ nonisolated struct PowerSnapshot {
     var usesPowerDelivery: Bool? {
         guard externalConnected, !adapterIsWireless, let adapter else { return nil }
         let description = (adapter["Description"] as? String)?.lowercased() ?? ""
-        if description.hasPrefix("pd") || adapterMenu.count > 1 { return true }
+        if description.hasPrefix("pd") || adapterMenuCount > 1 { return true }
         return description.hasPrefix("usb") ? false : nil
     }
 

@@ -92,6 +92,19 @@ import Foundation
         let afterAppend = try Data(contentsOf: primary)
         check(afterAppend.starts(with: beforeAppend) && afterAppend.count > beforeAppend.count,
               "A small checkpoint rewrote the full history instead of appending")
+        saved(await store.save(appended))
+        let repeated = try Data(contentsOf: primary)
+        check(repeated == afterAppend, "An unchanged checkpoint appended duplicate frames")
+        let recent = TemperatureCurvePlot.make(records: dense, component: .batteryTemperature, range: .tenMinutes, compare: false)
+        check(recent.records.count == 121 && recent.records.first?.date == dense[1879].date,
+              "The exact lower bound was excluded from the short chart")
+        let replacementStore = TemperatureHistoryStore(directory: root.appendingPathComponent("replace"))
+        saved(await replacementStore.save(broken))
+        let fresh = [frame(1010, 39)]
+        saved(await replacementStore.save(fresh, replacing: true))
+        guard case .loaded(let reset) = await replacementStore.loaded(), reset == fresh else {
+            preconditionFailure("Cleared history reappeared after a new frame arrived during a write")
+        }
         let torn = try FileHandle(forWritingTo: primary)
         try torn.seekToEnd()
         try torn.write(contentsOf: Data("{partial-tail".utf8))

@@ -18,6 +18,9 @@ final class TemperatureHistoryController {
     @ObservationIgnored private var loading = false
     @ObservationIgnored private var saving = false
     @ObservationIgnored private var dirty = false
+    // A clear requested during a write must also replace the archive if a
+    // new sample arrives before that write finishes.
+    @ObservationIgnored private var replacementPending = false
     @ObservationIgnored private var lastSave = Date.distantPast
 
     var records: [TemperatureHistoryRecord] { _ = revision; return recorder.records }
@@ -53,7 +56,7 @@ final class TemperatureHistoryController {
     }
 
     func record(_ snapshot: PowerSnapshot, rates: [String: Double]) {
-        isRecording = true
+        if !isRecording { isRecording = true }
         let batterySources = snapshot.batteryTemperatureReadings.map(\.id).sorted()
         let batterySource = snapshot.registryTemperature != nil ? "registry-temperature"
             : batterySources.isEmpty ? nil : "median:" + batterySources.joined(separator: "|")
@@ -82,6 +85,7 @@ final class TemperatureHistoryController {
     func clear() {
         guard didLoad else { return }
         recorder.clear()
+        replacementPending = true
         latestRates = [:]
         revision &+= 1
         dirty = true
@@ -94,8 +98,10 @@ final class TemperatureHistoryController {
         dirty = false
         lastSave = .now
         let records = recorder.records
+        let replacing = replacementPending
+        replacementPending = false
         Task { [weak self, store] in
-            let result = await store.save(records)
+            let result = await store.save(records, replacing: replacing)
             guard let self else { return }
             self.saving = false
             switch result {
@@ -106,6 +112,7 @@ final class TemperatureHistoryController {
                 self.storageState = .backupFailed
                 self.storageDetail = reason
             case .failed(let reason):
+                self.replacementPending = self.replacementPending || replacing
                 self.storageState = .saveFailed
                 self.storageDetail = reason
                 self.dirty = true

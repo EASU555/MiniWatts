@@ -97,7 +97,7 @@ nonisolated final class TemperatureHistoryStore: @unchecked Sendable {
         }
     }
 
-    private func lines(_ records: [TemperatureHistoryRecord]) throws -> Data {
+    private func lines(_ records: some Sequence<TemperatureHistoryRecord>) throws -> Data {
         let encoder = JSONEncoder()
         var data = Data()
         for record in records {
@@ -118,15 +118,23 @@ nonisolated final class TemperatureHistoryStore: @unchecked Sendable {
     /// Primary then safety-copy incremental checkpoints, each flushed before the
     /// next. Only initial creation, recovery, clear and hourly compaction rewrite
     /// complete files atomically. No work runs on the one-second UI/sensor actor.
-    func save(_ records: [TemperatureHistoryRecord]) async -> SaveResult {
+    func save(_ records: [TemperatureHistoryRecord], replacing: Bool = false) async -> SaveResult {
         await withCheckedContinuation { continuation in
             queue.async {
                 let result: SaveResult
                 do {
                     guard records.count <= TemperatureHistoryRecorder.limit else { throw Invalid.size }
-                    let additions = records.filter { record in self.lastWrittenAt.map { record.date > $0 } ?? true }
+                    // Chronological frames, normally only six new ones per checkpoint.
+                    // Walk back to the last committed frame, without copying the day.
+                    var start = records.endIndex
+                    if let last = self.lastWrittenAt {
+                        while start > 0 && records[start - 1].date > last { start -= 1 }
+                    } else {
+                        start = 0
+                    }
+                    let additions = records[start...]
                     let expired = self.firstWrittenAt.map { first in records.first.map { first < $0.date } ?? true } ?? false
-                    let rewrite = self.needsRewrite || records.isEmpty
+                    let rewrite = replacing || self.needsRewrite || records.isEmpty
                         || self.storedCount + additions.count > TemperatureHistoryRecorder.limit
                         || (expired && Date.now.timeIntervalSince(self.lastCompaction) >= 3600)
                     let data: Data

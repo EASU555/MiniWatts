@@ -28,7 +28,63 @@ struct PDProfileTests {
         precondition(got == wanted, "line \(line): got \(got), wanted \(wanted)")
     }
 
+    static func checkLevelWindows() {
+        func time(_ second: Int) -> Date { Date(timeIntervalSince1970: Double(second)) }
+        func run(_ end: Int, missing: Int? = nil, measured: Double = 21) -> LevelRateTracker {
+            var tracker = LevelRateTracker()
+            for t in 0...end {
+                tracker.observe(date: time(t), percent: 30 + t / 20,
+                                watts: 18, charging: true, pack: 21.75,
+                                inputWatts: t == missing ? nil : measured, profile: 3)
+            }
+            return tracker
+        }
+        expect(run(100).result, nil)
+        let base = run(120)
+        expect(base.result?.seconds, 100)
+        expect(base.result?.percentRise, 5)
+        expect(base.result?.levelWatts.rounded(), 39)
+        expect(base.result?.cellWatts, 18)
+        expect(base.result?.inputWatts, 21)
+        expect(base.result?.inputMayBeLow, true)
+        expect(run(120, measured: 45).result?.inputMayBeLow, false)
+        expect(run(120, missing: 55).result?.inputWatts, nil)
+        expect(run(120, missing: 55).result?.cellWatts, 18)
+        expect(run(300, missing: 55).result?.inputWatts, 21)
+        expect(run(120, missing: 55).result?.diagnosticLine.contains("inputW=unavailable"), true)
+        // Trapezoidal means over the interval between the first and last transitions.
+        var ramp = LevelRateTracker()
+        for t in stride(from: 0, through: 120, by: 2) {
+            ramp.observe(date: time(t), percent: 30 + t / 30, watts: Double(t) / 10,
+                         charging: true, pack: 20, inputWatts: 10 + Double(t) / 10)
+        }
+        expect(ramp.result?.seconds, 90)
+        expect(ramp.result.map { ($0.cellWatts * 100).rounded() }, 750)
+        expect(ramp.result?.inputWatts.map { ($0 * 100).rounded() }, 1750)
+        for mode in 0...8 {
+            var test = base
+            test.observe(date: time(mode == 0 ? 126 : mode == 1 ? 119 : 121),
+                         percent: mode == 2 ? 38 : mode == 3 ? 35 : 36,
+                         watts: 18, charging: mode != 4, pack: mode == 5 ? 20 : 21.75,
+                         inputWatts: mode == 6 ? nil : 21, wireless: mode == 7, profile: mode == 8 ? 4 : 3)
+            expect(test.result, nil)
+        }
+        var plateau = base
+        for t in 121...301 {
+            plateau.observe(date: time(t), percent: 36, watts: 18, charging: true, pack: 21.75, inputWatts: 21, profile: 3)
+        }
+        expect(plateau.result, nil)
+        var hold = base
+        let paused = PowerSnapshot(date: time(121), systemBatteryPercent: 36,
+            registry: ["ExternalConnected": true, "IsCharging": true, "Voltage": 4000, "InstantAmperage": 4500],
+            adapterDetails: ["UsbHvcHvcIndex": 3], chargeStatus: ["chargeStatus": "Charging On Hold"])
+        hold.observe(paused, pack: 21.75)
+        expect(hold.result, nil)
+        print("PASS: matched averages, missing input, plateaus, discontinuities and power source changes")
+    }
+
     static func main() {
+        checkLevelWindows()
         let upTo15 = [(5000, 3000), (9000, 3000), (12000, 3000), (15000, 3000)]
         let unreported = (0xFFFF, 0xFFFF)
 

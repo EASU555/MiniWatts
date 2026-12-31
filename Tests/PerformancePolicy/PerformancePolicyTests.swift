@@ -24,6 +24,28 @@ import Foundation
                       "Streaming power ceiling changed finite/nil/zero/negative semantics")
             }
         }
+        func frame(_ time: Double, _ input: Double?, _ cell: Double?) -> LiveSample {
+            LiveSample(date: Date(timeIntervalSince1970: time), inputWatts: input,
+                       batteryWatts: cell, hottestTemperature: nil)
+        }
+        var live: [LiveSample] = []
+        for tick in 0...300 { LivePowerSeries.append(frame(Double(tick), 12, 5), to: &live) }
+        check(live.count == 180 && live.first?.date == frame(121, nil, nil).date, "Window exceeded three minutes")
+        LivePowerSeries.append(frame(300, 45, 7), to: &live)
+        check(live.count == 180 && live.last?.inputWatts == 45, "Duplicate timestamp added duplicate marks")
+        LivePowerSeries.append(frame(500, 8, 4), to: &live)
+        check(live.count == 1, "Stale pre-suspension series survived")
+        LivePowerSeries.append(frame(100, 6, 3), to: &live)
+        check(live.count == 1 && live.last?.inputWatts == 6, "Clock rollback retained future points")
+        let plot = LivePowerSeries([frame(0, 21, 5), frame(1, nil, 4), frame(2, 45, 7),
+                                    frame(12, 2, .nan), frame(13, 0, 8)])
+        check(plot.input.count == 4 && plot.battery.count == 4 && plot.ceiling == 56.25, "Wrong chart scale or point count")
+        check(plot.input[0].series != plot.input[1].series && plot.battery[0].series == plot.battery[2].series,
+              "A missing input point broke the cell line or filled a gap")
+        check(plot.input[1].series != plot.input[2].series && plot.battery[2].series != plot.battery[3].series,
+              "A long sampling gap was joined")
+        print("PASS: bounded rolling samples and independent chart gaps")
+
         var scans = 0
         let many: [(Double?, Double?)] = (0..<1_500).map { index in
             (Double(index % 51), Double(index % 29))

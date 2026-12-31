@@ -2,15 +2,6 @@ import Foundation
 import Observation
 import UIKit
 
-/// One point in the rolling live chart.
-nonisolated struct LiveSample: Identifiable, Hashable {
-    let date: Date
-    let inputWatts: Double?
-    let batteryWatts: Double?
-    let hottestTemperature: Double?
-    var id: Date { date }
-}
-
 enum HistoryStorageState: Equatable {
     case loading
     case ready
@@ -272,7 +263,6 @@ final class PowerMonitor {
     private static let liveActivityMetricKey = "liveActivityMetric"
     private static let liveActivityMinimalSelectionKey = "liveActivityMinimalSelection"
     private static let liveActivityRelevanceScoreKey = "liveActivityRelevanceScore"
-    private static let liveWindow = 180
     private static let maximumContinuousSampleInterval: TimeInterval = 10
     private static let rateEstimateMaximumAge: TimeInterval = 30 * 60
 
@@ -589,10 +579,7 @@ final class PowerMonitor {
                                 inputWatts: snapshot.inputWatts,
                                 batteryWatts: snapshot.batteryWatts,
                                 hottestTemperature: snapshot.hottestSensor?.value)
-        live.append(sample)
-        if live.count > Self.liveWindow {
-            live.removeFirst(live.count - Self.liveWindow)
-        }
+        LivePowerSeries.append(sample, to: &live)
     }
 
     // MARK: Sessions
@@ -803,10 +790,7 @@ final class PowerMonitor {
     /// Tracks 1 % transitions and converts the slope into watts. Two transitions
     /// are needed because the first sample lands mid-percent.
     private func updateRateEstimate(_ snapshot: PowerSnapshot) {
-        levelRateTracker.observe(date: snapshot.date, percent: snapshot.percent,
-                                 watts: snapshot.batteryWatts,
-                                 charging: snapshot.externalConnectionObservation == true && snapshot.isCharging,
-                                 pack: batteryWattHours)
+        levelRateTracker.observe(snapshot, pack: batteryWattHours)
         let check = levelRateTracker.result
         if check != levelRateCheck { levelRateCheck = check }
         guard snapshot.externalConnectionObservation != nil,
@@ -1052,7 +1036,7 @@ final class PowerMonitor {
                 + "I=\(snapshot.usbInputCurrent.map { String(format: "%.3f", $0) } ?? "—")",
             "Battery watts: \(snapshot.batteryWatts.map { String(format: "%.3f", $0) } ?? "—")",
             "High-power half-reading caution: \(mayReadHalfInput)",
-            "Level/cell check (unvalidated): \(levelRateCheck.map { "ratio=\($0.ratio), levelW=\($0.levelWatts), cellW=\($0.cellWatts), rise=\($0.percentRise)%, span=\($0.seconds)s, pack=\($0.packWattHours)Wh" } ?? "unavailable")",
+            "Level/cell check (unvalidated): \(levelRateCheck?.diagnosticLine ?? "unavailable")",
             "Battery gauge: \(gaugeDescription) (display uses registry temperature or live battery-zone median; raw maximum retained)",
             "Thermal state: \(thermal.state.rawValue)",
             "Sampling task: \(task == nil ? "not scheduled" : "scheduled (not proof of execution)")",

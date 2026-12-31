@@ -12,8 +12,10 @@ nonisolated struct ChargerComparison: Identifiable {
     let contract: PDContract?
     let rating: Double?
     let caution: Bool
+    let check: LevelRateCheck?
 
-    init(_ sample: PowerSnapshot, model: String) {
+    init(_ sample: PowerSnapshot, model: String, check: LevelRateCheck? = nil) {
+        self.check = check
         date = sample.date
         input = sample.inputWatts
         partial = sample.partialInputWatts

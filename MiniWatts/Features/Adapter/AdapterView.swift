@@ -75,10 +75,16 @@ struct AdapterView: View {
                 if !monitor.mayReadHalfInput && snapshot.isInputSagging {
                     EmptyNote(text: "The port voltage is below the fixed contract at low current. Check the charger and cable.", systemImage: "cable.connector")
                 }
-                HighPowerCaution()
+                HighPowerCaution(showsDetails: true)
+                if monitor.levelRateCheck == nil && snapshot.isCharging && !snapshot.isChargingOnHold {
+                    Text("Cross-check needs at least 90 seconds and a rise of three percentage points after the first level change. Keep sampling continuously.")
+                        .font(.caption).foregroundStyle(Color.mwMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !snapshot.adapterIsWireless {
                     Button {
-                        comparison = ChargerComparison(monitor.snapshot, model: monitor.deviceModelIdentifier)
+                        comparison = ChargerComparison(monitor.snapshot, model: monitor.deviceModelIdentifier,
+                                                       check: monitor.levelRateCheck)
                     } label: {
                         Label("Freeze and compare", systemImage: "pause.circle")
                             .frame(maxWidth: .infinity)

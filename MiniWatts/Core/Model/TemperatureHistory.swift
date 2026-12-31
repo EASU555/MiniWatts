@@ -58,6 +58,9 @@ nonisolated struct TemperatureHistoryRecorder {
         }
         if let previousDate, date.timeIntervalSince(previousDate) > 5 { newSegment = true }
         previousDate = date
+        // Still track source changes every second, but only build a dictionary
+        // of values when a five-second frame is due.
+        let due = records.last.map { date.timeIntervalSince($0.date) >= 5 } ?? true
         var values: [String: Double] = [:]
         for component in TemperatureComponent.allCases {
             guard let reading = readings[component], let value = reading.value,
@@ -68,9 +71,9 @@ nonisolated struct TemperatureHistoryRecorder {
             }
             if previousSources[component] != source { pendingBreaks.insert(component.rawValue) }
             previousSources[component] = source
-            values[component.rawValue] = value
+            if due { values[component.rawValue] = value }
         }
-        if let last = records.last, date.timeIntervalSince(last.date) < 5 { return false }
+        guard due else { return false }
         // Do not fill a day-long file with empty frames on an unsupported device.
         if values.isEmpty && records.last?.values.isEmpty != false { return false }
         records.append(TemperatureHistoryRecord(date: date, values: values, startsNewSegment: newSegment,
@@ -143,13 +146,18 @@ nonisolated struct TemperatureCurvePlot: Sendable {
     let domain: ClosedRange<Date>
     let temperatures: ClosedRange<Double>
 
-    /// Binary-search actual frames. Do not snap a selection across a long gap.
-    func nearest(to date: Date) -> TemperatureHistoryRecord? {
+    private static func lowerBound(_ date: Date, in records: [TemperatureHistoryRecord]) -> Int {
         var lower = 0, upper = records.count
         while lower < upper {
             let mid = (lower + upper) / 2
             if records[mid].date < date { lower = mid + 1 } else { upper = mid }
         }
+        return lower
+    }
+
+    /// Binary-search actual frames. Do not snap a selection across a long gap.
+    func nearest(to date: Date) -> TemperatureHistoryRecord? {
+        let lower = Self.lowerBound(date, in: records)
         let candidates = [lower - 1, lower].filter { records.indices.contains($0) }
         guard let index = candidates.min(by: { abs(records[$0].date.timeIntervalSince(date))
             < abs(records[$1].date.timeIntervalSince(date)) }),
@@ -161,7 +169,8 @@ nonisolated struct TemperatureCurvePlot: Sendable {
                      range: TemperatureCurveRange, compare: Bool, now: Date = .now) -> Self {
         let end = records.last?.date ?? now
         let domain = end.addingTimeInterval(-Double(range.rawValue))...end.addingTimeInterval(1)
-        let visible = records.filter { domain.contains($0.date) }
+        let start = lowerBound(domain.lowerBound, in: records)
+        let visible = start == 0 ? records : Array(records[start...])
         let components = compare ? TemperatureComponent.allCases : [component]
         var points: [TemperatureCurvePoint] = []
         var summaries: [TemperatureComponent: TemperatureCurveSummary] = [:]
