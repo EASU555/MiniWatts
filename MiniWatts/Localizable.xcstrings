@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "MiniWatts B%@" : {
+      "shouldTranslate" : false
+    },
     "Rise · duration · pack energy": {
       "localizations": {
         "zh-Hans": {

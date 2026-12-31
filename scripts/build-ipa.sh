@@ -31,19 +31,15 @@ BUNDLE_ID="${BUNDLE_ID:-}"
 #   MARKETING_VERSION        the highest v* tag on HEAD, without its "v"; on an untagged
 #                            commit, the nearest tag behind it. Export it to override —
 #                            CI does, from the tag that triggered the run.
-#   CURRENT_PROJECT_VERSION  the number of commits reachable from HEAD: it only grows on
-#                            master, and is the same locally and in CI as long as CI
-#                            checks out full history.
-# With no tags, or no git, both fall back to whatever the project file says.
+#   CURRENT_PROJECT_VERSION  supplied by CI or reserved below. A local Mac
+#   can join the same sequence via git config miniwatts.counterRemote origin
+#   (use the remote pointing to the personal fork, never the upstream).
+# With no tags the marketing version falls back to the project setting.
 if [ -z "${MARKETING_VERSION:-}" ]; then
   tag=$(git tag --points-at HEAD --list 'v*' 2>/dev/null | sort -V | tail -1 || true)
   [ -n "$tag" ] || tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
   [ -z "$tag" ] || MARKETING_VERSION="${tag#v}"
 fi
-if [ -z "${CURRENT_PROJECT_VERSION:-}" ]; then
-  CURRENT_PROJECT_VERSION=$(git rev-list --count HEAD 2>/dev/null || true)
-fi
-
 MODE="${1:-unsigned}"
 case "$MODE" in
   unsigned) ;;
@@ -55,6 +51,11 @@ esac
 # Checked before anything is deleted: a missing TEAM_ID should not cost you the
 # artifact from the previous run on its way to an error message.
 [ "$MODE" = "unsigned" ] || : "${TEAM_ID:?set TEAM_ID to your Apple Developer team, e.g. TEAM_ID=ABCDE12345 $0 $MODE}"
+
+if [ -z "${CURRENT_PROJECT_VERSION:-}" ]; then
+  counter_remote=$(git config --local --get miniwatts.counterRemote || true)
+  CURRENT_PROJECT_VERSION=$(bash scripts/reserve-build.sh "$counter_remote")
+fi
 
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
 mkdir -p "$BUILD_DIR"

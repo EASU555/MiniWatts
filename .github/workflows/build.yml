@@ -9,8 +9,7 @@ name: Build
 # just build locally with ./scripts/build-ipa.sh, which runs the same steps.
 #
 # Cutting a release is `git tag v1.2.0 && git push origin v1.2.0`, and nothing else.
-# The version comes from the tag and the build number from the commit count; the
-# project file's MARKETING_VERSION is never edited.
+# Tags determine the marketing version. The personal IPA counter survives source rollbacks.
 on:
   push:
     tags: ["v*"]
@@ -28,14 +27,15 @@ permissions:
 jobs:
   ipa:
     name: Unsigned ipa
+    outputs:
+      build: ${{ steps.number.outputs.build }}
     runs-on: xcode-27
     permissions:
-      # Only the release step at the bottom uses this, and only on a tag.
+      # Reserve a build on the independent counter branch and publish tagged releases.
       contents: write
 
     steps:
-      # Full history and tags: the build number is the commit count, and a shallow
-      # clone would make every build number 1.
+      # Full history for the nearest marketing-version tag.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -141,34 +141,51 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: echo "MARKETING_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
+      - name: Check version allocation in temporary repositories
+        run: bash scripts/test-build-number.sh
+
+      - name: Reserve build number
+        id: number
+        run: |
+          # PR checks must work without write access and never allocate a release number.
+          if [ "$GITHUB_REPOSITORY" = 'EASU555/MiniWatts' ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            build=$(bash scripts/reserve-build.sh origin)
+          else
+            build=$GITHUB_RUN_NUMBER
+          fi
+          echo "CURRENT_PROJECT_VERSION=$build" >> "$GITHUB_ENV"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "MiniWatts B$build" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build unsigned ipa
         run: ./scripts/build-ipa.sh
 
-      # Nothing about the machine that produced the build may reach the artifact.
       - name: Verify the ipa carries no identifying data
         run: ./scripts/verify-clean.sh build/export/MiniWatts-unsigned.ipa
 
-      # The version reaches the bundle only as a build-setting override. If that ever
-      # stops working, a release named v1.2.0 would quietly ship a binary saying 1.0.
-      - name: Check the ipa reports the tag's version
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Verify display name and both bundle versions
         run: |
           work=$(mktemp -d)
-          unzip -q build/export/MiniWatts-unsigned.ipa -d "$work"
-          plist="$(ls -d "$work"/Payload/*.app)/Info.plist"
-          built=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
-          number=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
-          echo "tag $GITHUB_REF_NAME -> ipa $built ($number)"
-          if [ "$built" != "$MARKETING_VERSION" ]; then
-            echo "::error::The ipa reports version $built but the tag is $GITHUB_REF_NAME: MARKETING_VERSION did not reach the bundle."
-            exit 1
-          fi
+          ipa=build/export/MiniWatts-unsigned.ipa
+          unzip -q "$ipa" 'Payload/MiniWatts.app/Info.plist' 'Payload/MiniWatts.app/PlugIns/MiniWattsLiveActivity.appex/Info.plist' -d "$work"
+          app="$work/Payload/MiniWatts.app"
+          plist="$app/Info.plist"
+          ext="$app/PlugIns/MiniWattsLiveActivity.appex/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$2" "$1"; }
+          test "$(read_key "$plist" CFBundleDisplayName)" = "MiniWatts B$CURRENT_PROJECT_VERSION"
+          test "$(read_key "$plist" CFBundleVersion)" = "$CURRENT_PROJECT_VERSION"
+          test "$(read_key "$ext" CFBundleVersion)" = "$CURRENT_PROJECT_VERSION"
+          version=$(read_key "$plist" CFBundleShortVersionString)
+          test "$(read_key "$ext" CFBundleShortVersionString)" = "$version"
+          if [ -n "${MARKETING_VERSION:-}" ]; then test "$version" = "$MARKETING_VERSION"; fi
+          echo "Verified MiniWatts B$CURRENT_PROJECT_VERSION, version $version"
+          mv "$ipa" "build/export/MiniWatts-B$CURRENT_PROJECT_VERSION-unsigned.ipa"
 
       - name: Upload ipa
         uses: actions/upload-artifact@v4
         with:
           name: MiniWatts-unsigned-ipa
-          path: build/export/MiniWatts-unsigned.ipa
+          path: build/export/MiniWatts-B${{ steps.number.outputs.build }}-unsigned.ipa
           if-no-files-found: error
 
       # Kept separately: the ipa is stripped, so a crash report needs this to
@@ -184,7 +201,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/export/MiniWatts-unsigned.ipa
+          files: build/export/MiniWatts-B${{ steps.number.outputs.build }}-unsigned.ipa
           fail_on_unmatched_files: true
           generate_release_notes: true
           # A tag with a hyphen in it — v1.1.0-beta1 — publishes as a pre-release.
@@ -199,6 +216,7 @@ jobs:
 
   layout-preview:
     name: iPad and iPhone Duo simulator preview
+    needs: ipa
     if: github.event_name == 'workflow_dispatch' && inputs.layout_previews
     runs-on: xcode-27
     timeout-minutes: 15
@@ -213,7 +231,7 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_27.2.app
           version=$(git describe --tags --abbrev=0 --match 'v*')
-          build=$(git rev-list --count HEAD)
+          build="${{ needs.ipa.outputs.build }}"
           xcodebuild build -quiet -project MiniWatts.xcodeproj -scheme MiniWatts \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/SimulatorDerived CODE_SIGNING_ALLOWED=NO \

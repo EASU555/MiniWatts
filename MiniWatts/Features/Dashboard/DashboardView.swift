@@ -9,11 +9,13 @@ struct DashboardView: View {
     @State private var showingProblemReport = false
     @State private var scrollProbe = DashboardScrollProbe()
 
+    private static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+
     private var snapshot: PowerSnapshot { monitor.snapshot }
     private var plugged: Bool { snapshot.externalConnected }
 
     var body: some View {
-        PageScaffold("MiniWatts", glow: glowColor, toolbar: AnyView(toolbarButtons),
+        PageScaffold("MiniWatts B\(Self.buildNumber)", glow: glowColor, toolbar: AnyView(toolbarButtons),
                      onScrollingChanged: { scrolling in
                          if scrolling { scrollProbe.start() }
                          else { scrollProbe.stop() }
