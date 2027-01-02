@@ -172,10 +172,7 @@ jobs:
           plist="$app/Info.plist"
           ext="$app/PlugIns/MiniWattsLiveActivity.appex/Info.plist"
           read_key() { /usr/libexec/PlistBuddy -c "Print :$2" "$1"; }
-          if ! display=$(read_key "$plist" CFBundleDisplayName 2>/dev/null); then
-            display=$(read_key "$plist" CFBundleName)
-          fi
-          test "$display" = "MiniWatts"
+          test "$(read_key "$plist" CFBundleDisplayName)" = "MiniWatts B$CURRENT_PROJECT_VERSION"
           test "$(read_key "$plist" CFBundleVersion)" = "$CURRENT_PROJECT_VERSION"
           test "$(read_key "$ext" CFBundleVersion)" = "$CURRENT_PROJECT_VERSION"
           version=$(read_key "$plist" CFBundleShortVersionString)
